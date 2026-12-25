@@ -15,6 +15,7 @@ import { missing } from './missing.js';
 import { launch } from './launch.js';
 import { whitepaper } from './whitepaper.js';
 import { rpc } from './rpc.js';
+import { live } from './live.js';
 export { assets };
 
 const APK = fileURLToPath(new URL('../../web/replicators.apk', import.meta.url));
@@ -44,6 +45,7 @@ export function pages(app, { S, stats, log }) {
     html(q, r, home(ctx, { payments }));
   });
   route('/whitepaper', async (q, r, ctx) => html(q, r, whitepaper(ctx)));
+  route('/live', async (q, r, ctx) => html(q, r, live(ctx)));
   route('/rpc', async (q, r, ctx) => html(q, r, rpc(ctx)));
   route('/earn', async (q, r, ctx) => html(q, r, earn(ctx)));
   route('/launch/:key', async (q, r, ctx) => (S.launch?.open() && S.launch.knows(q.params.key) ? html(q, r, launch(ctx)) : lost(q, r, ctx)));

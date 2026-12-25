@@ -5,7 +5,7 @@ import { state, listen, start, resume } from '/web/engine.js';
 
 const local = (root) => { for (const t of root.querySelectorAll('time')) { const d = new Date(t.dateTime); if (!isNaN(d)) t.textContent = d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } };
 export { local };
-const LIFE = { home: () => import('/web/home.js'), earn: () => import('/web/earn.js'), explorer: () => import('/web/explorer.js'), rpc: () => import('/web/explorer.js'), round: () => import('/web/round.js'), launch: () => import('/web/launch.js') };
+const LIFE = { home: () => import('/web/home.js'), earn: () => import('/web/earn.js'), explorer: () => import('/web/explorer.js'), rpc: () => import('/web/explorer.js'), live: () => import('/web/live.js'), round: () => import('/web/round.js'), launch: () => import('/web/launch.js') };
 let leave = [], here = 0;
 
 function form() {

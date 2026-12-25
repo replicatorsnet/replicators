@@ -38,6 +38,7 @@ It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It 
 5. The results and the payout list are recorded on chain, then the treasury pays each wallet with a plain SOL transfer. The transfer's note names the epoch, so any payment can be traced to the proofs behind it.
 6. Anyone can read a stored block at `/api/blocks/:slot`. It is served from a miner's copy and checked on the way.
 7. Apps read the same blocks through a Solana RPC at `/rpc`. It answers `getBlock`, `getBlocks`, `getBlocksWithLimit`, `getFirstAvailableBlock`, `getSlot`, `getHealth` and `getGenesisHash`, so `new Connection('https://replicators.network/rpc')` works in web3.js.
+8. `/live` is an app built on that RPC. It reads the newest blocks in the browser and stacks every transaction by the program it used.
 
 ## Payments
 

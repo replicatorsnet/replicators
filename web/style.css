@@ -147,3 +147,12 @@ code.link{font:400 16px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace
 .calls{margin:44px 0 0;display:grid}.calls div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:24px;padding:20px 0;border-top:1px solid #ffffff1c}.calls dt code{font:500 17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.calls dd{margin:0;color:#b4b4bf}
 [data-page=rpc] .small-print{margin-top:28px;max-width:62ch}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr);gap:34px}.calls div{grid-template-columns:minmax(0,1fr);gap:4px;padding:16px 0}.code pre{padding:60px 18px 20px;font-size:13px}}
+
+.flow{position:relative;height:100vh;height:100svh;min-height:620px;overflow:hidden;background:#000 url(/web/aurora.jpg) center/cover}.flow canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.flow.flat canvas,.flow.flat #labels{display:none}
+.flow-top{position:relative;padding-top:128px;pointer-events:none}.flow-top h1{font-size:clamp(40px,4.6vw,72px)}.flow-top .lead{max-width:22em;margin:18px 0 0;font-size:18px}
+#labels{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .8s .6s}.on #labels{opacity:1}#labels div{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;font-size:14px;line-height:1.35;will-change:transform}#labels b{display:block;font-weight:560}#labels span{color:#a6a6b0;font-variant-numeric:tabular-nums}
+.now{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;color:#a6a6b0;font-size:15px;font-variant-numeric:tabular-nums}.now b{color:#fff;font-weight:560}
+.rows{list-style:none;padding:0;margin:34px 0 0}.rows li{position:relative;display:flex;justify-content:space-between;gap:20px;padding:17px 0 19px;border-top:1px solid #ffffff1c}.rows a,.rows b{font-weight:560;font-size:18px}.rows a:hover{color:#1ff0a4}.rows span{color:#b4b4bf;font-variant-numeric:tabular-nums}.rows i{position:absolute;left:0;bottom:0;height:3px;border-radius:3px;background:linear-gradient(90deg,#8b4dff,#5c8dff,#1ff0a4);transition:width .6s}
+@media(max-width:900px){.flow-top{padding-top:104px}.flow-top .lead{font-size:16px;margin-top:12px}#labels{display:none}.now{bottom:18px;font-size:14px}}
+@media(max-width:1220px){header>nav a:nth-child(-n+2){display:none}}
+#rows li{flex-wrap:nowrap;align-items:baseline}#rows li span{width:auto;flex:none}
