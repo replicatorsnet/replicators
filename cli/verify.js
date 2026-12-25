@@ -5,7 +5,7 @@ import { core as loadCore } from '../lib/node-core.js';
 import { Program, programLogs } from '../lib/program.js';
 import { Rpc, PUBLIC_RPCS } from '../lib/rpc.js';
 import { rebuildSegment, auditSegment } from '../lib/segment.js';
-import { splitEpoch, payoutTree, proofsRoot, epochBudget } from '../lib/payouts.js';
+import { splitEpoch, boostOf, heldOf, payoutTree, proofsRoot, epochBudget } from '../lib/payouts.js';
 import { hex, unhex, sha256 } from '../lib/bytes.js';
 import { rootOf } from '../lib/core.js';
 
@@ -74,6 +74,12 @@ export async function verifyEpoch({ url, rpc, epoch, program, say = console.log 
   const m = new Map();
   for (const r of e.results) { const x = m.get(r.miner) ?? { id: r.miner, verified: r.verified, payout: r.payout, bytes: 0 }; if (r.check === 0) x.bytes += r.bytes; m.set(r.miner, x); }
   R.line(epochBudget({ ...e.rule, treasury: BigInt(e.rule.treasury) }) === BigInt(e.budget) && e.rule.spentToday + e.spent <= e.rule.dayLimit, `the budget follows the daily limit of ${e.rule.dayLimit / 1e9} SOL`);
+  if (e.params.token) {
+    const last = epoch ? await get(`${url}/api/epochs/${epoch - 1}`).then((r) => r.json()).catch((x) => { if (x.status !== 404) throw x; return null; }) : null;
+    const before = new Map((last?.params?.token === e.params.token ? last.miners : []).map((x) => [x.payout, x.coins]));
+    for (const x of e.miners) { const r = m.get(x.miner); if (r) r.boost = boostOf(heldOf(x.coins, before.get(x.payout)), e.params.boosts); }
+    R.line(e.miners.every((x) => m.get(x.miner)?.boost === x.boost), 'every boost follows the coins held in two rounds in a row');
+  }
   const earned = splitEpoch([...m.values()], BigInt(e.budget), e.params.phoneShareBps, e.params.minerLimit);
   R.line(e.miners.length === m.size && e.miners.every((x) => String(earned.get(x.miner) ?? 0n) === x.earned && m.get(x.miner)?.payout === x.payout), 'every miner earned exactly their share of the data they proved');
   const by = new Map();

@@ -1,6 +1,7 @@
 import { Connection, PublicKey, Transaction, ComputeBudgetProgram, SystemProgram, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { Program, readConfig } from '../lib/program.js';
+import { tokenAccount } from '../lib/fee-program.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Chain {
@@ -66,6 +67,15 @@ export class Chain {
       const part = addresses.slice(i, i + 100);
       const r = await this.on((c) => c.getMultipleAccountsInfo(part.map((a) => new PublicKey(a))));
       part.forEach((a, k) => out.set(a, r[k] ? { lamports: r[k].lamports, size: r[k].data.length } : { lamports: 0, size: 0 }));
+    }
+    return out;
+  }
+  // How much of a token each wallet holds, in the smallest unit, as text.
+  async coins(owners, mint) {
+    const out = new Map(), token = new PublicKey(mint);
+    for (let i = 0; i < owners.length; i += 100) {
+      const part = owners.slice(i, i + 100), r = await this.on((c) => c.getMultipleAccountsInfo(part.map((o) => tokenAccount(new PublicKey(o), token)), 'confirmed'));
+      part.forEach((o, k) => out.set(o, r[k]?.data.length >= 72 ? String(r[k].data.readBigUInt64LE(64)) : '0'));
     }
     return out;
   }

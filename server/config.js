@@ -41,6 +41,8 @@ export const config = {
   welcomeDayLimit: int('WELCOME_DAY_LIMIT_LAMPORTS', 1_000_000_000), // first payments, inside the day limit
   welcomePerIp: int('WELCOME_PER_IP', 1),  // for miners that are not verified phones
   phoneShareBps: int('PHONE_SHARE_BPS', 8000), // part of an epoch for hardware verified phones
+  // Holding the token in the payout wallet raises a miner's share of a round: whole coins and the boost in 1/10,000.
+  boosts: [[100_000, 12_500], [500_000, 15_000], [1_000_000, 20_000], [5_000_000, 30_000]],
   minPayout: int('MIN_PAYOUT_LAMPORTS', 50_000),
 
   segmentLevel: int('SEGMENT_LEVEL', 13),     // 8 MiB

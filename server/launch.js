@@ -10,8 +10,8 @@ import { CURVE, FeeProgram, LAUNCHLAB, WSOL, closeToken, curveBuy, curveOf, firs
 export class Refused extends Error {}
 const no = (m) => { throw new Refused(m); };
 
-/** The mint that was launched from here before, if any. */
-export async function launchedMint(db) { return (await db.state.findOne({ _id: 'token' }))?.mint ?? ''; }
+/** What was launched from here: { mint, tx, shown }. shown turns true when the operator puts the address on the site. */
+export const launched = (db) => db.state.findOne({ _id: 'token' });
 
 export class Launch {
   constructor({ db, chain, dev, miners, project, log, done }) { Object.assign(this, { db, chain, dev, miners, project, log, done, busy: false }); }
@@ -25,19 +25,20 @@ export class Launch {
     if (!own) { const r = row(Keypair.generate()); await save(r); await db.keys.updateOne({ _id: 'mint' }, { $setOnInsert: r }, { upsert: true }); own = await db.keys.findOne({ _id: 'mint' }); }
     return Keypair.fromSecretKey(bs58.decode(own.secret));
   }
-  open() { return !!this.dev && !config.tokenCa; }
+  open() { return !!this.secret && !config.tokenCa; }
   async link() {
     await this.db.state.updateOne({ _id: 'launch-link' }, { $setOnInsert: { value: randomBytes(24).toString('hex') } }, { upsert: true });
     this.secret = (await this.db.state.findOne({ _id: 'launch-link' })).value;
-    return `${config.siteUrl}/launch#${this.secret}`;
+    return `${config.siteUrl}/launch/${this.secret}`;
   }
-  allowed({ key }) { const a = Buffer.from(String(key ?? '')), b = Buffer.from(this.secret ?? ''); if (!b.length || a.length !== b.length || !timingSafeEqual(a, b)) no('Open the launch link from the Railway logs.'); }
+  knows(key) { const a = Buffer.from(String(key ?? '')), b = Buffer.from(this.secret ?? ''); return b.length > 0 && a.length === b.length && timingSafeEqual(a, b); }
+  allowed({ key }) { if (!this.knows(key)) no('Open the launch link from the logs.'); }
   async plan() {
-    const { chain, dev, db } = this, me = dev.publicKey, get = (k) => chain.on((c) => c.getAccountInfo(k, 'confirmed'));
+    const { chain, dev, db } = this; if (!dev) no('Set DEV_PRIVATE_KEY first.'); const me = dev.publicKey, get = (k) => chain.on((c) => c.getAccountInfo(k, 'confirmed'));
     const id = config.feesProgramId || (await db.keys.findOne({ _id: 'fees-program' }))?.address || no('The programs are not on Solana yet. Look at the Railway logs.');
     const f = new FeeProgram(id), s = readFees((await get(f.config))?.data), platform = await get(f.platform);
     if (!s || !platform?.owner.equals(LAUNCHLAB)) no('The fee program is still being set up. Look at the Railway logs.');
-    if (s.miners.toBase58() !== this.miners.toBase58() || s.project.toBase58() !== this.project.toBase58()) no('The fee program pays other wallets than the ones made here.');
+    if (s.miners.toBase58() !== this.miners.toBase58()) no('The fee program pays another miners wallet than the one made here.');
     const mintKey = await this.mint(), mint = mintKey.publicKey;
     if (await get(curveOf(mint))) return { launched: true, mint };
     const uri = `${config.siteUrl}/token.json`, want = tokenMeta(`${config.siteUrl}/token.png`), soon = () => ({ signal: AbortSignal.timeout(10_000) });
@@ -52,7 +53,7 @@ export class Launch {
       this.log(`launch trial: ${JSON.stringify(sim.value.err)} ${(sim.value.logs ?? []).filter((l) => /insufficient|Error|failed/.test(l)).join(' | ')}`);
       no(BigInt(have) < (buy?.sol ?? 0n) + 40_000_000n ? `The dev wallet has ${Number(have) / 1e9} SOL. This needs about ${(Number(buy?.sol ?? 0n) / 1e9 + 0.04).toFixed(3)}.` : 'The trial run did not pass, nothing was sent. The reason is in the Railway logs.');
     }
-    return { mint, mintKey, ixs, info: { percent: config.firstBuyPercent, name: want.name, symbol: want.symbol, description: want.description, address: mint.toBase58(), buySol: buy ? Number(buy.sol) / 1e9 : 0, allSol: (Number(have) - sim.value.accounts[0].lamports) / 1e9, haveSol: Number(have) / 1e9 } };
+    return { mint, mintKey, ixs, info: { feesTo: s.project.toBase58(), percent: config.firstBuyPercent, name: want.name, symbol: want.symbol, description: want.description, address: mint.toBase58(), buySol: buy ? Number(buy.sol) / 1e9 : 0, allSol: (Number(have) - sim.value.accounts[0].lamports) / 1e9, haveSol: Number(have) / 1e9 } };
   }
   async send() {
     if (this.busy) no('The launch is on its way.'); this.busy = true;
@@ -65,8 +66,13 @@ export class Launch {
       const mint = p.mint.toBase58();
       await this.db.state.updateOne({ _id: 'token' }, { $setOnInsert: { mint, tx, at: new Date() } }, { upsert: true });
       this.log(`launched ${mint} ${tx}`); this.done(mint);
-      return { mint, tx };
+      return { mint, tx: (await launched(this.db)).tx };
     } finally { this.busy = false; }
+  }
+  async show() {
+    const t = await launched(this.db) ?? no('Launch first.');
+    await this.db.state.updateOne({ _id: 'token' }, { $set: { shown: true } }); config.tokenCa = t.mint; this.log('the address is on the site now');
+    return { shown: true };
   }
 }
 export function readMint(text) { try { return readKey(text); } catch { throw new Refused('MINT_PRIVATE_KEY is not a Solana private key.'); } }
@@ -76,6 +82,7 @@ export function launchRoutes(app, { S, json, log }) {
     if (!S.launch?.open()) return r.status(404).json({ error: 'not found' });
     try { r.json(await fn(q.body ?? {})); } catch (e) { if (!(e instanceof Refused)) log(`launch: ${e.message}`); r.status(400).json({ error: e instanceof Refused ? e.message : 'Something went wrong. Try again.' }); }
   });
-  route('/api/launch/plan', async (b) => { S.launch.allowed(b); const p = await S.launch.plan(); return p.launched ? S.launch.send() : p.info; });
+  route('/api/launch/plan', async (b) => { S.launch.allowed(b); const t = await launched(S.db); if (t) return { mint: t.mint, tx: t.tx }; const p = await S.launch.plan(); return p.launched ? S.launch.send() : p.info; });
+  route('/api/launch/show', async (b) => { S.launch.allowed(b); return S.launch.show(); });
   route('/api/launch/send', async (b) => { S.launch.allowed(b); return S.launch.send(); });
 }

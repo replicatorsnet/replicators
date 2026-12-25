@@ -13,7 +13,7 @@ export default function () {
   const fill = (x) => { bars.forEach((b, i) => b.classList.toggle('lit', x >= (i + 1) / 7 - 1e-6)); scene?.set(x); };
   const stat = (id, v) => { $(id).hidden = !v; if (v) $(id).querySelector('dd').textContent = v; };
   const clock = () => { const t = Math.ceil((state.next - Date.now()) / 1000); stat('r3', state.on && state.held && t > 0 && t < 36_000 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : ''); };
-  const pct = (x) => `${Math.floor(x * 100)}%`;
+  const pct = (x) => (x >= 0.01 ? `${Math.floor(x * 100)}%` : '');
   function paint(s, event) {
     if (gone) return;
     $('app').dataset.state = s.on ? 'on' : 'new'; $('enter').hidden = s.on; $('run').hidden = !s.on;
@@ -23,7 +23,7 @@ export default function () {
     const x = s.held || s.phase === 'resting' ? 1 : s.phase === 'sealing' ? s.seal : 0, busy = s.phase === 'download' ? s.pull : s.phase === 'sealing' ? s.seal : s.held && s.extra ? s.extra : null;
     fill(x); $('meter').hidden = busy === null; if (busy !== null) $('bar').style.transform = `scaleX(${busy})`;
     $('meter').dataset.at = busy === null ? '' : pct(busy);
-    stat('r1', Number(s.earned) > 0 && `${sol(s.earned)} SOL`); stat('r2', s.held && (s.extra ? `${copies(s.held)}, sealing one more` : copies(s.held))); stat('r4', Number(s.owed) > 0 && `${sol(s.owed)} SOL`); clock();
+    stat('r1', Number(s.earned) > 0 && `${sol(s.earned)} SOL`); stat('r2', s.held && (s.extra ? `${copies(s.held)}, sealing one more` : copies(s.held))); stat('r4', Number(s.owed) > 0 && `${sol(s.owed)} SOL`); stat('r5', s.boost > 1 && `${s.boost}x`); clock();
     $('why').hidden = !(Number(s.owed) > 0 && Number(s.owed) < 890_880 && !(Number(s.earned) > 0));
     const note = $('note'), text = inApp ? 'You are inside another app. Open this page in your own browser to keep your copy.' : s.note === 'memory' ? 'This browser window forgets your copy when you close it. A normal window keeps it.' : ''; note.hidden = !text;
     if (text && note.dataset.t !== text) { note.dataset.t = text; note.replaceChildren(text); if (inApp) { const b = el('button', { className: 'quiet' }, 'Copy the link'); b.onclick = async () => { b.textContent = await copy(`${location.origin}/earn#to=${state.to}`) ? 'Copied' : location.host + '/earn'; }; note.append(' ', b); } }

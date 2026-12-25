@@ -4,8 +4,11 @@
 import { randomUUID } from 'node:crypto';
 import { config, proofParams, minerEpochLimit } from './config.js';
 import { Long } from './db.js';
-import { splitEpoch, payoutTree, proofsRoot, epochBudget, dayOf, PAGE } from '../lib/payouts.js';
+import { splitEpoch, boostOf, heldOf, payoutTree, proofsRoot, epochBudget, dayOf, PAGE } from '../lib/payouts.js';
 import { hex, unhex } from '../lib/bytes.js';
+import { CURVE } from '../lib/fee-program.js';
+
+const TIERS = config.boosts.map(([coins, boost]) => [String(BigInt(coins) * 10n ** BigInt(CURVE.decimals)), boost]);
 
 export const pageMemo = (epoch, page) => `replicators epoch ${epoch} page ${page}`;
 const WELCOME_MEMO = 'replicators first payment';
@@ -59,6 +62,18 @@ export class Epochs {
     return i;
   }
 
+  // Reads the coins in every payout wallet and sets each miner's boost. Starts once the token is on the site.
+  // A failed read keeps what the last round saw, so it can never stop a round.
+  async boosts(i, rows) {
+    const token = config.tokenCa; if (!token || !rows.length) return null;
+    const last = await this.db.epochs.findOne({ _id: i - 1, 'params.token': token }, { projection: { 'miners.payout': 1, 'miners.coins': 1 } });
+    const before = new Map((last?.miners ?? []).map((m) => [m.payout, m.coins]));
+    let now = before;
+    try { now = await this.chain.coins([...new Set(rows.map((m) => m.payout))], token); } catch (e) { this.log(`coins could not be read, the last round's are used: ${e.message}`); }
+    for (const m of rows) { m.coins = now.get(m.payout) ?? '0'; m.boost = boostOf(heldOf(m.coins, before.get(m.payout)), TIERS); }
+    return token;
+  }
+
   write(i, results, open) { return this.alone(() => this.#write(i, results, open)); }
   async #write(i, results, open) {
     const now = Date.now(), t = await this.today(now);
@@ -76,6 +91,7 @@ export class Epochs {
       miners.set(r.miner, m);
     }
     const rows = [...miners.values()];
+    const token = await this.boosts(i, rows);
     const earned = splitEpoch(rows, budget, config.phoneShareBps, most);
     const acc = new Map(old.map((a) => [a._id, { before: BigInt(a.owed), earned: 0n }]));
     for (const m of rows) {
@@ -98,8 +114,8 @@ export class Epochs {
     const paid = new Map(pay.map((p) => [p.to, p.lamports])), tree = payoutTree(i, pay);
     await this.db.epochs.updateOne({ _id: i }, { $set: {
       status: 'proven', slot: open.lastOpenSlot, seed: hex(open.seed), treasury: this.treasury.publicKey.toBase58(),
-      params: { ...proofParams(), phoneShareBps: config.phoneShareBps, minerLimit: most, pageSize: PAGE }, rule, budget: String(budget), results,
-      miners: rows.map((m) => ({ miner: m.id, payout: m.payout, verified: m.verified, bytes: m.bytes, earned: String(m.earned) })),
+      params: { ...proofParams(), phoneShareBps: config.phoneShareBps, minerLimit: most, pageSize: PAGE, ...(token && { token, boosts: TIERS }) }, rule, budget: String(budget), results,
+      miners: rows.map((m) => ({ miner: m.id, payout: m.payout, verified: m.verified, bytes: m.bytes, earned: String(m.earned), ...(token && { coins: String(m.coins), boost: m.boost }) })),
       accounts: [...acc].filter(([to, a]) => a.earned > 0n || paid.has(to)).map(([to, a]) => ({ to, before: String(a.before), earned: String(a.earned), paid: String(paid.get(to) ?? 0n) })),
       proofsRoot: hex(proofsRoot(i, results)), payoutsRoot: hex(tree.root), total: String(tree.total), pages: tree.pages.length,
       day: t.day, spent: Number([...acc.values()].reduce((s, a) => s + a.earned, 0n)), sent: Number(tree.total), recorded: new Date(),
@@ -135,7 +151,7 @@ export class Epochs {
     await this.db.epochs.updateOne({ _id: i }, { $set: { status: 'done', done: new Date(), returned: back } });
     if (back.length) this.log(`epoch ${i}: ${back.length} wallets could not be paid, the amounts stay owed`);
     const owed = new Map((await this.db.accounts.find({ _id: { $in: e.miners.map((m) => m.payout) } }).toArray()).map((a) => [a._id, String(a.owed)]));
-    for (const m of e.miners) this.hub.tell(m.miner, { type: 'epoch', epoch: i, passed: m.bytes > 0, bytes: m.bytes, earned: m.earned, owed: owed.get(m.payout) ?? '0', payment: paidTo.get(m.payout) ?? null });
+    for (const m of e.miners) this.hub.tell(m.miner, { type: 'epoch', epoch: i, passed: m.bytes > 0, bytes: m.bytes, earned: m.earned, ...(m.boost > 10_000 && { boost: m.boost }), owed: owed.get(m.payout) ?? '0', payment: paidTo.get(m.payout) ?? null });
     if (e.results.length) this.log(`epoch ${i}: ${e.results.filter((r) => !r.check).length} of ${e.results.length} copies proven, ${[...paidTo.values()].reduce((s, x) => s + Number(x.lamports), 0) / 1e9} SOL to ${paidTo.size} wallets`);
   }
 

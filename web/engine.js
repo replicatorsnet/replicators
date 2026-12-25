@@ -1,6 +1,6 @@
 // The miner as the pages see it. It lives as long as the tab does, whatever page is open.
 import { keep, sol } from '/web/util.js';
-const off = { on: false, phase: 'off', seal: 0, pull: 0, held: 0, owed: '0', earned: '0', next: 0, extra: null, note: '', error: '', other: false, to: '', feed: [] };
+const off = { on: false, phase: 'off', seal: 0, pull: 0, held: 0, owed: '0', earned: '0', boost: 0, next: 0, extra: null, note: '', error: '', other: false, to: '', feed: [] };
 export const state = { ...off };
 const ears = new Set();
 export const listen = (fn) => { ears.add(fn); return () => ears.delete(fn); };
@@ -22,7 +22,7 @@ export const refresh = async () => {
     const [w, s] = await Promise.all([`/api/wallets/${to}`, '/api/stats'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
     if (to !== state.to) return;
     if (s?.epochSeconds) seconds = s.epochSeconds;
-    set({ ...(w && { earned: w.paidLamports, owed: w.owedLamports, payments: w.payments }), ...(s?.nextRoundInMs && state.next < Date.now() && { next: Date.now() + s.nextRoundInMs }) }, 'wallet');
+    set({ ...(w && { earned: w.paidLamports, owed: w.owedLamports, boost: w.boost ?? 0, payments: w.payments }), ...(s?.nextRoundInMs && state.next < Date.now() && { next: Date.now() + s.nextRoundInMs }) }, 'wallet');
   } catch {}
 };
 const rest = () => ({ phase: state.held ? 'resting' : 'connected' });
@@ -36,7 +36,7 @@ const on = {
   epoch: (d) => {
     if (d.passed) log(`Proved round ${Number(d.epoch).toLocaleString('en-US')}`);
     if (d.payment?.tx) paid(d.payment.lamports, d.payment.tx);
-    set({ owed: d.owed }, 'epoch'); if (d.payment?.tx) refresh();
+    set({ owed: d.owed, boost: (d.boost ?? 0) / 10_000 }, 'epoch'); if (d.payment?.tx) refresh();
   },
   'first-payment': (d) => { paid(d.lamports, d.tx); refresh(); },
   served: () => { if (!state.feed.length || state.feed[0].text !== 'Sent a Solana block to someone') log('Sent a Solana block to someone'); set({}, 'served'); },

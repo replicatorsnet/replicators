@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { epochBudget, splitEpoch, payoutTree } from '../../lib/payouts.js';
+import { epochBudget, splitEpoch, boostOf, heldOf, payoutTree } from '../../lib/payouts.js';
 const SOL = 1e9, LIMIT = 10 * SOL, MIN5 = 300_000, D = 86_400_000, rich = BigInt(1e6 * SOL);
 const day = 20_000 * D;
 const at = (o) => epochBudget({ dayLimit: LIMIT, spentToday: 0, treasury: rich, now: day, epochMs: MIN5, ...o });
@@ -50,3 +50,25 @@ test('splitting data over many keys earns the same', () => {
   assert.equal([...many].filter(([k]) => k[0] === 'x').reduce((s, [, v]) => s + v, 0n), one);
 });
 test('an address can be paid once per epoch', () => assert.throws(() => payoutTree(1, [{ to: '11111111111111111111111111111111', lamports: 1n }, { to: '11111111111111111111111111111111', lamports: 1n }]), /twice/));
+
+const TIERS = [['100', 12_500], ['500', 15_000], ['1000', 20_000]];
+test('coins held in two rounds in a row set the boost', () => {
+  for (const [h, b] of [[0, 10_000], [99, 10_000], [100, 12_500], [999, 15_000], [1000, 20_000], ['99999999999999999999', 20_000]]) assert.equal(boostOf(h, TIERS), b);
+  assert.equal(boostOf(heldOf('1000', undefined), TIERS), 10_000);
+  assert.equal(boostOf(heldOf('1000', '100'), TIERS), 12_500);
+  assert.equal(boostOf(heldOf('0', '1000'), TIERS), 10_000);
+});
+test('a boost moves shares and never the total', () => {
+  let seed = 11; const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let k = 0; k < 2000; k++) {
+    const rows = Array.from({ length: 1 + rnd(40) }, (_, i) => ({ id: `m${i}`, bytes: rnd(5) * 1048576, verified: rnd(2) === 1, boost: [10_000, 12_500, 15_000, 20_000, 30_000][rnd(5)] }));
+    const budget = BigInt(rnd(70_000_000)), sum = [...splitEpoch(rows, budget, 8000)].reduce((s, [, v]) => s + v, 0n);
+    assert.ok(sum <= budget && (!rows.some((r) => r.bytes) || budget - sum <= 40n));
+    assert.ok([...splitEpoch(rows, budget, 8000, 347_222)].reduce((s, [, v]) => s + v, 0n) <= budget);
+    const plain = rows.map(({ boost, ...r }) => r);
+    assert.deepEqual([...splitEpoch(plain, budget, 8000, 347_222)], [...splitEpoch(plain.map((r) => ({ ...r, boost: 10_000 })), budget, 8000, 347_222)]);
+  }
+  const two = splitEpoch([{ id: 'a', bytes: 8, boost: 20_000 }, { id: 'b', bytes: 8 }], 900n, 8000);
+  assert.deepEqual([...two], [['a', 600n], ['b', 300n]]);
+  assert.deepEqual([...splitEpoch([{ id: 'a', bytes: 8, boost: 20_000 }, { id: 'b', bytes: 8 }], 900n, 8000, 100)], [['a', 200n], ['b', 100n]]);
+});

@@ -13,7 +13,7 @@ import { Epochs } from './epochs.js';
 import { Payer } from './payer.js';
 import { Fees } from './fees.js';
 import { Deployer, readKey } from './deploy.js';
-import { Launch, launchRoutes, launchedMint } from './launch.js';
+import { Launch, launchRoutes, launched } from './launch.js';
 import { Program } from '../lib/program.js';
 import { tokenMeta } from './config.js';
 import { randomBytes } from 'node:crypto';
@@ -53,10 +53,10 @@ let cached, cachedAt = 0;
 async function currentStats() { if (!cached || Date.now() - cachedAt > 3000) { cached = await stats(); cachedAt = Date.now(); } return cached; }
 app.get('/api/stats', wrap(async (q, r) => r.json(await currentStats())));
 async function stats() {
-  const { db, hub, chain } = S;
+  const { db, hub, chain } = S, here = hub.here(), verified = [...hub.conns.values()].filter((c) => c.verified).length;
   const [seg, copies, paid, first, last, today] = await Promise.all([
-    db.segments.aggregate([{ $group: { _id: null, n: { $sum: 1 }, blocks: { $sum: '$blocks' }, first: { $min: '$first' }, last: { $max: '$last' } } }]).next(),
-    db.copies.aggregate([{ $match: { state: 'active' } }, { $group: { _id: null, n: { $sum: 1 }, bytes: { $sum: '$bytes' } } }]).next(),
+    db.segments.aggregate([{ $match: { _id: { $in: await db.copies.distinct('segment', { state: 'active', miner: { $in: here } }) } } }, { $group: { _id: null, n: { $sum: 1 }, blocks: { $sum: '$blocks' }, first: { $min: '$first' }, last: { $max: '$last' } } }]).next(),
+    db.copies.aggregate([{ $match: { state: 'active', miner: { $in: here } } }, { $group: { _id: null, n: { $sum: 1 }, bytes: { $sum: '$bytes' } } }]).next(),
     db.accounts.aggregate([{ $group: { _id: null, paid: { $sum: '$paid' }, wallets: { $sum: { $cond: [{ $gt: ['$paid', 0] }, 1, 0] } } } }]).next(),
     db.welcomes.aggregate([{ $match: { status: 'paid' } }, { $group: { _id: null, paid: { $sum: '$lamports' }, n: { $sum: 1 } } }]).next(),
     db.epochs.find({ status: 'done' }, { projection: { results: 0, miners: 0, accounts: 0 } }).sort({ _id: -1 }).limit(1).next(),
@@ -65,7 +65,7 @@ async function stats() {
   const bal = await chain.balance(S.treasury).catch(() => null);
   return {
     segments: seg?.n ?? 0, blocks: seg?.blocks ?? 0, firstSlot: seg?.first ?? null, lastSlot: seg?.last ?? null, copies: copies?.n ?? 0, bytesHeld: copies?.bytes ?? 0,
-    minersOnline: hub.conns.size, phonesOnline: [...hub.conns.values()].filter((c) => c.verified).length,
+    minersOnline: hub.conns.size, ...(verified && { verifiedPhonesOnline: verified }),
     paidLamports: String(BigInt(paid?.paid ?? 0) + BigInt(first?.paid ?? 0)), walletsPaid: Math.max(paid?.wallets ?? 0, first?.n ?? 0),
     treasury: S.treasury, treasuryLamports: bal === null ? null : String(bal), paidTodayLamports: String(today?.sent ?? 0), dayLimitLamports: String(config.dayLimit), lastEpoch: last?._id ?? null, nextRoundInMs: last?.created ? Math.max(0, last.created.getTime() + config.epochSeconds * 1000 - Date.now()) : null,
     epochSeconds: config.epochSeconds, params: proofParams(),
@@ -97,11 +97,13 @@ app.get('/api/copies/:miner/:segment/proof', wrap(async (q, r) => {
 app.get('/api/wallets/:address', wrap(async (q, r) => {
   if (!wallet(q.params.address)) return r.status(400).json({ error: 'not a wallet address' });
   const at = q.params.address;
-  const [a, miners, w, list] = await Promise.all([
+  const [a, miners, w, list, last] = await Promise.all([
     S.db.accounts.findOne({ _id: at }), S.db.miners.find({ payout: at }).limit(50).toArray(), S.db.welcomes.findOne({ _id: at, status: 'paid' }),
-    S.db.payments.find({ 'rows.to': at, status: 'done', tx: { $ne: null } }).sort({ done: -1 }).limit(50).toArray()]);
+    S.db.payments.find({ 'rows.to': at, status: 'done', tx: { $ne: null } }).sort({ done: -1 }).limit(50).toArray(),
+    config.tokenCa ? S.db.epochs.find({ status: { $in: ['paying', 'done'] } }, { projection: { miners: { $elemMatch: { payout: at } } } }).sort({ _id: -1 }).limit(1).next() : null]);
+  const boost = last?.miners?.[0]?.boost;
   const payments = list.flatMap((p) => { const i = p.rows.findIndex((r) => r.to === at); return p.skipped.includes(i) ? [] : [{ lamports: p.rows[i].lamports, tx: p.tx, at: p.done, first: p._id.startsWith('first:') }]; });
-  r.json({ address: at, paidLamports: String(BigInt(a?.paid ?? 0) + BigInt(w?.lamports ?? 0)), payments, owedLamports: String(a?.owed ?? 0), miners: miners.map((m) => ({ miner: m._id, joined: m.joined, online: S.hub.conns.has(m._id) })) });
+  r.json({ address: at, paidLamports: String(BigInt(a?.paid ?? 0) + BigInt(w?.lamports ?? 0)), payments, owedLamports: String(a?.owed ?? 0), ...(boost > 10_000 && { boost: boost / 10_000 }), miners: miners.map((m) => ({ miner: m._id, joined: m.joined, online: S.hub.conns.has(m._id) })) });
 }));
 // Any stored Solana block, served by a miner out of its sealed copy.
 app.get('/api/blocks/:slot', limit(30), wrap(async (q, r) => {
@@ -164,7 +166,9 @@ async function start() {
   S.leader = await lead(db);
   const beat = setInterval(async () => { try { S.leader = !S.stopping && await lead(db); } catch (e) { S.leader = false; log(`lease: ${e.message}`); } }, 6000);
   S.stopBeat = () => clearInterval(beat);
-  if (!config.tokenCa) config.tokenCa = await launchedMint(db);
+  // The token is known here from the launch on. The site shows it when the operator says so.
+  const token = async () => { if (config.tokenCa) return config.tokenCa; const t = await launched(db); if (t?.shown) config.tokenCa = t.mint; return t?.mint; };
+  await token();
   S.ready = true;
 
   loop('segments', 5000, async () => {
@@ -197,14 +201,15 @@ async function start() {
   };
   // Mining starts as soon as the storage program is there, fees as soon as theirs is.
   let dev = null; try { dev = readKey(process.env.DEV_PRIVATE_KEY); } catch (e) { log(e.message); }
-  S.launch = new Launch({ db, chain, dev, miners: treasury.publicKey, project: fees.publicKey, log, done: (mint) => { config.tokenCa = mint; cached = null; } });
+  S.launch = new Launch({ db, chain, dev, miners: treasury.publicKey, project: fees.publicKey, log, done: () => {} });
+  if (!config.tokenCa) await S.launch.link();
   const deployer = (S.deployer = new Deployer({ db, chain, dev, operator, miners: treasury.publicKey, project: fees.publicKey, log, upgrade: config.upgradePrograms }));
   let mining = false, moving = false;
   for (let done = false; !done && !S.stopping;) {
     try { done = await deployer.run(S.leader); } catch (e) { log(`programs: ${e.message}`); }
     const { program, 'fees-program': fee } = deployer.ready;
     if (program && !mining) { mining = true; chain.program = new Program(program); mine(); }
-    if (fee && !moving) { if (S.launch.open()) log(`READY TO LAUNCH. Open this private link: ${await S.launch.link()}`); moving = true; let f = null; loop('fees', config.feesEvery * 1000, async () => { config.tokenCa ||= await launchedMint(db); if (config.tokenCa) await (f ??= new Fees({ chain, payer: operator, id: fee, mint: config.tokenCa, log })).collect(); }); }
+    if (fee && !moving) { if (S.launch.open()) log(`READY TO LAUNCH. Open this private link: ${await S.launch.link()}`); moving = true; let f = null; loop('fees', config.feesEvery * 1000, async () => { const mint = await token(); if (mint) await (f ??= new Fees({ chain, payer: operator, id: fee, mint, log })).collect(); }); }
     if (!done) await sleep(5000);
   }
 }

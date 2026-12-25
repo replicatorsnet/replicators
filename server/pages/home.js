@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { sol, num, art, header, page, out } from './layout.js';
 import { startForm, askForm, got, money, numbers, closing, START } from './parts.js';
 
@@ -22,6 +23,10 @@ ${beat(4, '<h2>Prove. <span>Solana asks, it answers.</span></h2><p>Every five mi
 ${beat(5, `<h2>Earn. <span>SOL, straight to your wallet.</span></h2><p>Each right answer earns a share of the round.</p><a class="btn" href="/earn">${START}</a>`)}
 </div></section>`;
 
+// Taller bars for more coins, cut like the logo's.
+const hold = (symbol) => `<section class="hold-band" id="hold">${art('aurora', '', 'sky', false)}<div class="wrap"><div class="say"><h2>Hold $${symbol}. <span>Earn a bigger share.</span></h2><p>Keep $${symbol} in the wallet your phone pays. Every round, your share of the SOL grows with it.</p><a class="btn" href="/earn">${START}</a></div>
+<ol class="tiers">${config.boosts.map(([coins, boost], i) => `<li style="--k:${[0.34, 0.5, 0.7, 1][i]}"><i aria-hidden="true"></i><b>${boost / 10_000}x</b><span>${num(coins)} $${symbol}</span></li>`).join('')}</ol></div></section>`;
+
 export function home(ctx, { payments = [] }) {
   const { stats: s, ours } = ctx;
   const cards = ours ? [...POSTS, { id: ours, who: 'Replicators (@replicatorsnet)', when: 'Watch the video', text: 'Replicators', alone: true }] : POSTS;
@@ -35,7 +40,8 @@ export function home(ctx, { payments = [] }) {
 <div class="wrap"><h1>Keep Solana <span>on your phone.</span></h1><p class="lead">In 2019 Solana planned Replicators, everyday devices that store the chain and get paid for it. It was never finished. Seven years later, we built it for your phone.</p>${startForm()}</div>
 <div class="track"><div class="stage">${art('aurora', '', 'sky')}${art('hero', 'A line of black phones, each showing the Replicators mark', 'phones')}<div class="deck">${cards.map(card).join('')}</div></div></div></div></section>
 ${facts}${ride}
-${has ? `<section class="band" id="blocks">${art('vault', '', 'art', false)}<div class="wrap"><div class="say"><h2>Ask for a block. <span>A phone sends it back.</span></h2>${askForm(s.heldSlot ?? s.lastSlot)}<p><a class="more" href="/explorer">See everything the phones hold</a></p></div></div></section>${got}` : ''}
+${has ? `<section class="band" id="blocks">${art('vault', '', 'art', false)}<div class="wrap"><div class="say"><h2>Ask for a block. <span>A miner sends it back.</span></h2>${askForm(s.heldSlot ?? s.lastSlot)}<p><a class="more" href="/explorer">See everything held right now</a></p></div></div></section>${got}` : ''}
+${ctx.token ? hold(ctx.symbol) : ''}
 ${payments.length ? `<section class="band pays">${art('coin', '', 'art', false)}<div class="wrap"><div class="say"><h2>Paid in SOL. <span>Straight to the wallet.</span></h2>${money(payments.slice(0, 6))}</div></div></section>` : ''}
 ${closing()}<script async data-x="1" src="https://platform.twitter.com/widgets.js"></script>`;
   return page(ctx, { kind: 'home', title: 'Replicators | Keep Solana on your phone', body, top: ' ' });

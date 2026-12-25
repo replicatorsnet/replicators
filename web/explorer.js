@@ -47,13 +47,13 @@ export default function () {
   const err = $('askerr'), input = $('slot'), b = f.querySelector('button'), name = b.textContent; let busy = false, end, gone = false;
   async function ask(slot, quiet) {
     if (busy) return; busy = true; b.disabled = true; b.textContent = 'Asking'; err.textContent = ''; end?.(); end = null;
-    box.hidden = false; box.className = 'got wrap asking'; box.replaceChildren(el('h2', {}, 'Asking a phone ', el('span', {}, 'for its copy.')), el('div', { className: 'wait' }, el('i'), el('i'), el('i')));
+    box.hidden = false; box.className = 'got wrap asking'; box.replaceChildren(el('h2', {}, 'Asking a miner ', el('span', {}, 'for its copy.')), el('div', { className: 'wait' }, el('i'), el('i'), el('i')));
     if (!quiet) box.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth', block: 'start' });
     let why, r, x; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 90_000);
     try { r = await fetch(`/api/blocks/${slot}`, { signal: stop.signal }); x = r.ok ? await r.json() : null; } catch { why = 'No connection. Try again.'; }
     clearTimeout(t); busy = false; b.disabled = false; b.textContent = name; if (gone) return;
     if (!x) {
-      why ??= r.status === 404 ? 'The phones do not hold that block. Pick one from the pieces they keep.' : r.status === 429 ? 'That was a lot of blocks. Try again in a minute.' : 'The phones with that block are asleep right now. Try another one.';
+      why ??= r.status === 404 ? 'Nobody holds that block yet. Pick one from the pieces below.' : r.status === 429 ? 'That was a lot of blocks. Try again in a minute.' : 'The miners with that block just left. Try another one.';
       box.hidden = true; err.textContent = why; input.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center', behavior: calm() ? 'instant' : 'smooth' }); return;
     }
     if (document.body.dataset.page === 'explorer') history.replaceState(history.state, '', `/explorer?block=${slot}`);
@@ -62,7 +62,7 @@ export default function () {
     const ms = Math.max(x.ms, 10);
     box.className = 'got wrap'; box.replaceChildren(
       el('h2', {}, `Block ${num(x.slot)} `, el('span', {}, `back in ${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s.`)),
-      el('p', { className: 'lead' }, `A phone opened its sealed copy and sent this. ${num(txs.length)} real Solana transactions${votes && real.length ? ', the bright ones are payments, swaps and programs' : ''}.`));
+      el('p', { className: 'lead' }, `A miner opened its sealed copy and sent this${txs.length ? `. ${num(txs.length)} real Solana transactions` : ''}${votes && real.length ? ', the bright ones are payments, swaps and programs' : ''}.`));
     end = draw(box, txs, pick);
     const show = real.length ? real : txs; if (show.length) pick(show[0], txs.indexOf(show[0]));
     box.append(one, el('dl', { className: 'facts2' }, ...[['Blockhash', x.blockhash], ['Block before it', num(x.parentSlot)], ['Sent by', x.servedBy.map(short).join(', ')]].map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))), el('p', { className: 'acts' }, go(`https://solscan.io/block/${x.slot}`, 'Compare on Solscan', 'btn small ghost')));

@@ -19,7 +19,7 @@ export const attestChallenge = (nonce, miner, payout) => sha256(Buffer.from(`rep
 
 export class Hub {
   constructor({ db, segments, verifier, core, chain, salt, log }) {
-    Object.assign(this, { db, segments, verifier, core, chain, salt, log, conns: new Map(), ips: new Map(), reads: new Map(), epoch: null });
+    Object.assign(this, { db, segments, verifier, core, chain, salt, log, conns: new Map(), ips: new Map(), left: new Map(), reads: new Map(), epoch: null });
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 2_000_000, perMessageDeflate: false });
     this.beat = setInterval(() => { for (const ws of this.wss.clients) { if (ws.dead) ws.terminate(); else { ws.dead = true; ws.ping(); } } }, 25_000);
   }
@@ -36,7 +36,7 @@ export class Hub {
     ws.on('close', () => {
       clearTimeout(early);
       const n = this.ips.get(ip) - 1; n ? this.ips.set(ip, n) : this.ips.delete(ip);
-      if (this.conns.get(c.miner) === c) this.conns.delete(c.miner);
+      if (this.conns.get(c.miner) === c) { this.conns.delete(c.miner); this.left.set(c.miner, Date.now()); }
     });
     ws.on('message', (data, binary) => {
       const at = Date.now();
@@ -153,6 +153,11 @@ export class Hub {
     await this.db.welcomes.insertOne({ _id: c.payout, miner: c.miner, verified: !!c.verified, ip, status: 'new', created: new Date() }).catch((e) => { if (e.code !== 11000) throw e; });
   }
 
+  // Miners that are here, or left so shortly ago that they may only be reconnecting.
+  here() {
+    for (const [m, at] of this.left) if (this.conns.has(m) || Date.now() - at > 60_000) this.left.delete(m);
+    return [...this.conns.keys(), ...this.left.keys()];
+  }
   copiesOnline() { let n = 0; for (const c of this.conns.values()) n += c.active.size; return n; }
 
   // Asks every connected copy at once and returns one result per copy.

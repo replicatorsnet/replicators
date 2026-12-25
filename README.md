@@ -15,7 +15,7 @@ This is that system, rebuilt to run on Solana today.
 | `programs/` | Both programs as they are deployed, with their SHA-256 |
 | `lib/` | Block packing, payout maths, the miner. Shared by everything below |
 | `server/` | Fetches blocks, hands out segments, runs epochs, sends payouts |
-| `admin/` | The operator's commands: launch, fees, withdraw |
+| `admin/` | Commands for running it |
 | `cli/` | A command line miner, and the checker |
 
 It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It has no chain of its own: it stores mainnet blocks and pays on mainnet.
@@ -43,9 +43,22 @@ It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It 
 - **First payment.** When a miner's first copy is accepted, its wallet is sent the smallest amount a new Solana wallet can hold. Once per wallet and once per miner.
 - **Then every 5 minutes**, by how much data was proven. Small amounts add up until they reach 0.00005 SOL.
 - **At most 10 SOL a day**, spread over the day. Each epoch gets an even part of what is left, never more than twice an even slice, and never more than 1/288 of the treasury.
-- **At most 0.1 SOL a day for one miner.** What that holds back stays in the treasury.
+- **At most 0.1 SOL a day for one miner**, multiplied by its boost. What that holds back stays in the treasury.
 
-The treasury is an ordinary Solana wallet that the app creates and the operator controls. Its address is in `/api/stats`.
+### Holding the token
+
+Miners whose payout wallet holds the token get a bigger share of each round.
+
+| Coins held | Weight of each proven byte |
+| --- | --- |
+| 100,000 | 1.25x |
+| 500,000 | 1.5x |
+| 1,000,000 | 2x |
+| 5,000,000 | 3x |
+
+Balances are read every round and the smaller of the last two readings counts, so the same coins cannot serve two wallets. The boost moves shares inside a round. It never changes the round's budget. Every reading is published with the round, and `verify` recomputes every boost and share.
+
+The miners' treasury is a Solana wallet. Its address is in `/api/stats`, and every payment it makes is public.
 
 ## Fees
 
@@ -55,7 +68,7 @@ The token trades on Raydium. Its fee rights belong to an address of the program 
 - **Split** pays out everything at once, by the shares in the program's settings. The miners' part goes to the miners' treasury.
 - **Burn** destroys the coins that the locked liquidity earned.
 
-The app does all three every minute. The operator's key can change the receivers and shares, and can sign as the program.
+The app does all three every minute.
 
 ## Run it
 

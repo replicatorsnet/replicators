@@ -15,7 +15,7 @@ import { frame, loginMessage } from '../../lib/miner.js';
 import { Program } from '../../lib/program.js';
 import { rootOf } from '../../lib/core.js';
 import { hex, unhex } from '../../lib/bytes.js';
-import { FeeProgram, WSOL, curveBuy, launchIx, readFees, tokenAccount } from '../../lib/fee-program.js';
+import { FeeProgram, WSOL, curveBuy, launchIx, makeTokenAccount, readFees, sendToken, tokenAccount } from '../../lib/fee-program.js';
 import { load, traders } from './raydium.mjs';
 const [, W, mongod] = process.argv.slice(2);
 const freePort = () => new Promise((r) => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => r(port)); }); });
@@ -81,6 +81,23 @@ const p1 = await until('regular payment', async () => a.seen.epoch.find((e) => e
 ok(`epoch ${p1.epoch} paid ${p1.payment.lamports / 1e9} SOL`);
 assert.ok(await verifyEpoch({ url, rpc: RPC, epoch: p1.epoch }));
 
+step('holding the token');
+const give = (from, to, n) => T.send([makeTokenAccount(from.publicKey ?? from, new PublicKey(to), mint), sendToken(tokenAccount(from.publicKey, mint), mint, tokenAccount(new PublicKey(to), mint), from.publicKey, BigInt(n) * 1_000_000n, 6)], from);
+const holder = Keypair.generate(), second = Keypair.generate(); await drop(holder.publicKey, 1); await drop(second.publicKey, 1);
+const h1 = await mk('h1', holder.publicKey.toBase58()), h2 = await mk('h2', second.publicKey.toBase58());
+await until('both prove', async () => h1.seen.epoch?.some((e) => e.passed) && h2.seen.epoch?.some((e) => e.passed));
+const roundOf = async (n) => { const e = await j(`/api/epochs/${n}`), at = (m) => e.miners.find((x) => x.payout === m.payout); return { e, h1: at(h1), h2: at(h2) }; };
+const rate = (m, e) => Number(m.earned) / m.bytes;
+await give(whale, h1.payout, 1_000_000);
+const up = await until('the boost', async () => h1.seen.epoch.find((e) => e.boost === 20_000 && e.passed && Number(e.earned) > 0));
+{ const { e, h1: x, h2: y } = await roundOf(up.epoch); assert.equal(x.coins, '1000000000000'); assert.equal(y.boost, 10_000); assert.ok(Math.abs(rate(x) / rate(y) - 2) < 0.001, `${rate(x) / rate(y)}`); assert.ok(e.miners.reduce((t, m) => t + BigInt(m.earned), 0n) <= BigInt(e.budget));
+  const { h1: w } = await roundOf(up.epoch - 1); assert.equal(w.boost, 10_000); assert.equal((await j(`/api/wallets/${h1.payout}`)).boost, 2); }
+assert.ok(await verifyEpoch({ url, rpc: RPC, epoch: up.epoch })); ok('1,000,000 coins, exactly twice the pay for every byte, from the second round on, inside the same budget');
+await give(holder, h2.payout, 1_000_000); const from = (await j('/api/stats')).lastEpoch;
+const moved = await until('the coins count in the other wallet', async () => h2.seen.epoch.find((e) => e.boost === 20_000));
+for (let n = from + 1; n <= moved.epoch; n++) { const { h1: x, h2: y } = await roundOf(n); assert.ok(!(x?.boost > 10_000 && y?.boost > 10_000), `round ${n} counted the same coins twice`); }
+assert.ok(await verifyEpoch({ url, rpc: RPC, epoch: moved.epoch })); ok('the same coins never boosted two wallets'); h1.stop(); h2.stop();
+
 step('cheats');
 // speaks the protocol by hand so it can lie
 const cheat = (lie) => new Promise(async (res) => {
@@ -130,12 +147,12 @@ for (let k = 0; k < 3; k++) {
 }
 await until('miners back by themselves', async () => (await j('/api/stats')).minersOnline >= 2);
 
-step('the owner takes the treasury while it runs');
+step('wallets are moved while it runs');
 const owner = Keypair.generate().publicKey.toBase58();
 const withdraw = (from, how, say = 'yes') => new Promise((r) => { const p = spawn('node', ['admin/withdraw.js', from, owner, how], { env: { ...process.env, MONGO_URL: MONGO, RPC_URL: RPC } }); let out = ''; p.stdout.on('data', (d) => { out += d; if (/Type yes/.test(d)) p.stdin.write(`${say}\n`); }); p.stderr.on('data', (d) => { out += d; }); p.on('exit', (code) => r({ code, out })); });
 let r = await withdraw('treasury', 'all', 'no'); assert.equal(r.code, 1); assert.equal(await W1(owner), 0); ok('answering anything but yes sends nothing');
-r = await withdraw('treasury', '0.2'); assert.equal(r.code, 0, r.out); assert.equal(await W1(owner), 0.2e9); ok('took 0.2 SOL');
-r = await withdraw('treasury', 'all'); for (let t = 0; r.code && t < 5; t++) r = await withdraw('treasury', 'all'); assert.equal(r.code, 0, r.out); let taken = (await W1(owner)); ok(`took everything, ${taken / 1e9} SOL in total`);
+r = await withdraw('treasury', '0.2'); assert.equal(r.code, 0, r.out); assert.equal(await W1(owner), 0.2e9); ok('moved 0.2 SOL');
+r = await withdraw('treasury', 'all'); for (let t = 0; r.code && t < 5; t++) r = await withdraw('treasury', 'all'); assert.equal(r.code, 0, r.out); let taken = (await W1(owner)); ok(`moved everything, ${taken / 1e9} SOL in total`);
 const n1 = a.seen.epoch.length; await until('epochs go on with an empty treasury', async () => a.seen.epoch.length >= n1 + 2); assert.ok(a.seen.epoch.at(-1).passed);
 const n2 = a.seen.epoch.length;
 { // the curve fills up and the coin moves to its pool while everything runs
@@ -157,16 +174,18 @@ assert.ok(eps.every((e) => e.status === 'done')); assert.deepEqual(eps.map((e) =
 const all = await db.collection('accounts').find().toArray(), first = await db.collection('welcomes').find({ status: 'paid' }).toArray();
 for (const w of new Set([...all.map((x) => x._id), ...first.map((x) => x._id)])) {
   const x = all.find((y) => y._id === w), f = first.find((y) => y._id === w)?.lamports ?? 0;
-  assert.equal(await W1(w), Number(x?.paid ?? 0) + f, `wallet ${w}`);
+  // the two holders were given 1 SOL, and the first one paid for sending its coins
+  const own = w === h1.payout ? 1e9 - 2_044_280 : w === h2.payout ? 1e9 : 0;
+  assert.equal(await W1(w), Number(x?.paid ?? 0) + f + own, `wallet ${w}`);
   if (x) assert.equal(BigInt(x.owed) + BigInt(x.paid), eps.flatMap((e) => e.accounts).filter((y) => y.to === w).reduce((t, y) => t + BigInt(y.earned), 0n));
 }
 const out = all.reduce((t, x) => t + Number(x.paid), 0) + first.reduce((t, x) => t + x.lamports, 0), routed = Number((await books()).minersGot);
 const gone = routed - out - await W1(treasury) - taken; assert.ok(gone >= 0 && gone < 60_000, `unexplained ${gone}`);
-ok(`every lamport accounted for: ${routed / 1e9} SOL in, ${out / 1e9} paid to ${first.length} wallets, ${taken / 1e9} taken by the owner, ${gone} lamports in network fees for the withdrawals`);
+ok(`every lamport accounted for: ${routed / 1e9} SOL in, ${out / 1e9} paid to ${first.length} wallets, ${taken / 1e9} moved, ${gone} lamports in network fees for the withdrawals`);
 assert.ok(eps.every((e) => e.rule.spentToday + e.spent <= 10e9)); ok('no round went over the daily limit');
 { const n = await db.collection('keys').countDocuments(); assert.equal(await db.collection('keys_backup').countDocuments(), n); ok(`${n} keys, unchanged and backed up`); }
 assert.equal(BigInt(await W1(feeWallet)), (await books()).projectGot); assert.equal(await W1(F.owner.toBase58()), RENT); ok('the project\'s wallet holds exactly its part, the fee program only its reserve');
-step('the project is dead, the owner takes what is left');
+step('every wallet can be emptied to the last lamport');
 for (const w of ['treasury', 'fees', 'operator']) { const had = await W1(await key(w)); const q = await withdraw(w, 'all'); assert.equal(q.code, 0, q.out); assert.equal(await W1(await key(w)), 0); ok(`${had / 1e9} SOL out of ${w}, wallet at 0`); }
 made.forEach((m) => m.stop());
 console.log('\nALL PASSED'); process.exit(0);

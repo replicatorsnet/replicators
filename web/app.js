@@ -74,7 +74,7 @@ function strip() {
   let s = $('strip');
   if (!state.on || document.body.dataset.page === 'earn') { s?.remove(); document.body.classList.remove('mining'); return; }
   if (!s) { s = el('a', { id: 'strip', href: '/earn' }, el('b'), el('span')); document.body.append(s); document.body.classList.add('mining'); }
-  s.firstChild.textContent = `${WORDS[state.phase] ?? 'Connecting'}${state.phase === 'sealing' ? ` ${Math.floor(state.seal * 100)}%` : ''}`;
+  s.firstChild.textContent = `${WORDS[state.phase] ?? 'Connecting'}${state.phase === 'sealing' && state.seal >= 0.01 ? ` ${Math.floor(state.seal * 100)}%` : ''}`;
   s.lastChild.textContent = Number(state.earned) > 0 ? `${sol(state.earned)} SOL` : 'Open';
 }
 listen(strip);
