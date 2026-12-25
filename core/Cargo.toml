@@ -1,0 +1,20 @@
+[package]
+name = "replicator-core"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Sealing and proof of replication for Solana ledger segments"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sha2 = { version = "0.10.8", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

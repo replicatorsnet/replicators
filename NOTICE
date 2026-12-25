@@ -1,0 +1,7 @@
+Replicators
+
+Contains and derives from the Archivers of Solana (https://github.com/solana-labs/solana,
+tag v1.1.23), Copyright 2018 Solana Labs, Inc., licensed under the Apache License 2.0.
+The original files are kept unchanged in upstream/, with their hashes in upstream/SHA256SUMS.
+
+test/fixtures/attestation comes from https://github.com/android/keyattestation (Apache License 2.0).

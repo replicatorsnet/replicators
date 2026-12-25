@@ -1,0 +1,28 @@
+[package]
+name = "replicators-program"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Solana's removed storage program, rebuilt to run on Solana today"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = "=0.8.4"
+pinocchio-system = "=0.2.3"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }
+
+[workspace]
+
+[workspace.metadata.cli]
+solana = "4.4.2"

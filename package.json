@@ -1,0 +1,29 @@
+{
+  "name": "replicators",
+  "version": "1.0.0",
+  "description": "Solana's removed Archivers, rebuilt to run on Solana today",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "bin": {
+    "replicators": "cli/index.js"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test \"test/unit/*.test.js\"",
+    "withdraw": "node admin/withdraw.js",
+    "launch": "node admin/launch.js",
+    "fees": "node admin/fees.js",
+    "verify": "node admin/verify.js",
+    "build:core": "cd core && cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/replicator_core.wasm ../lib/core.wasm"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0",
+    "bs58": "^6.0.0",
+    "express": "^4.21.2",
+    "mongodb": "^7.10.1",
+    "ws": "^8.18.0"
+  }
+}

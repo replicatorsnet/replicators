@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.data/
+_to_delete/
+target/
+*.log
+*.keypair.json

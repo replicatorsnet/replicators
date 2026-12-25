@@ -1,0 +1,28 @@
+[package]
+name = "replicators-fees"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Holds the fee rights of the Replicators token and passes the fees on"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = { version = "=0.12.0", features = ["cpi"] }
+solana-address = { version = "=2.10.0", features = ["decode"] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = 2
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }
+
+[workspace]
+
+[workspace.metadata.cli]
+solana = "4.4.2"
