@@ -32,7 +32,7 @@ const dev = Keypair.generate(), mintKey = Keypair.generate(), mint = mintKey.pub
 const logs = createWriteStream(`${W}/e2e/server.log`);
 const boot = (port, extra = {}) => { const p = spawn('node', ['server/index.js'], { env: { PATH: process.env.PATH, HOME: process.env.HOME, HTTPS_PROXY: process.env.HTTPS_PROXY ?? '', NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS ?? '', NODE_USE_ENV_PROXY: process.env.NODE_USE_ENV_PROXY ?? '', PORT: port, MONGO_URL: MONGO, RPC_URL: RPC, LEDGER_RPC_URL: 'https://api.mainnet-beta.solana.com', LEDGER_RPC_GAP_MS: 300, FEES_EVERY_SECONDS: 4, TOKEN_CA: mint.toBase58(), DATA_DIR: `${W}/e2e/data${port}`, EPOCH_SECONDS: 12, MIN_EPOCH_SLOTS: 5, SEGMENT_LEVEL: 11, STARTER_LEVEL: 10, SEAL_ITERS: 400, MAX_COPIES: 2, MINER_DAY_LIMIT_LAMPORTS: 10e9, MIN_PAYOUT_LAMPORTS: 5000, WELCOME_PER_IP: 1000, PROOF_DEADLINE_MS: 2500, ...extra } }); p.stdout.pipe(logs, { end: false }); p.stderr.pipe(logs, { end: false }); kids.push(p); return p; };
 const j = async (p, u = url) => { const r = await fetch(u + p); return r.ok ? r.json() : Promise.reject(new Error(`${p} ${r.status}`)); };
-const drop = async (k, sol) => conn.confirmTransaction(await conn.requestAirdrop(new PublicKey(k), sol * 1e9), 'confirmed');
+const drop = async (k, sol) => { const to = new PublicKey(k), had = await conn.getBalance(to, 'confirmed'); await conn.requestAirdrop(to, sol * 1e9); await until('airdrop', async () => (await conn.getBalance(to, 'confirmed')) > had, 60_000); };
 await drop(dev.publicKey, 200);
 
 step('start, with nothing funded');
@@ -131,6 +131,21 @@ for (const [name, lie, test] of [
 
 step('reading a Solana block back out of a miner');
 const seg = (await j('/api/segments')).find((s) => a.copies.has(s.index)), slot = seg.first;
+{
+  // The same block through the Solana RPC, asked for with web3.js as any app would.
+  const app = new Connection(`${url}/rpc`), own = (body) => fetch(`${url}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const block = await app.getBlock(slot, { maxSupportedTransactionVersion: 1 }), real = await j(`/api/blocks/${slot}`);
+  assert.equal(block.blockhash, real.blockhash); assert.equal(block.parentSlot, real.parentSlot); assert.equal(block.transactions.length, real.transactions.length);
+  assert.ok((await app.getBlocks(slot, slot)).includes(slot)); assert.ok(await app.getSlot() >= slot); assert.ok(await app.getFirstAvailableBlock() <= slot);
+  assert.equal(await app.getGenesisHash(), '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d');
+  const raw = await (await own({ jsonrpc: '2.0', id: 7, method: 'getBlock', params: [slot, { encoding: 'base64', maxSupportedTransactionVersion: 1 }] })).json();
+  assert.equal(raw.id, 7); assert.deepEqual(raw.result.transactions.map((t) => t.transaction[0]), real.transactions);
+  const code = async (body) => { const x = await (await own(body)).json(); return x.error.code; }, q = (method, params) => ({ jsonrpc: '2.0', id: 1, method, params });
+  assert.equal(await code(q('getBlock', [1])), -32009); assert.equal(await code(q('sendTransaction', ['x'])), -32601); assert.equal(await code('{'), -32700); assert.equal(await code([]), -32600);
+  assert.equal(await code(q('getBlock', ['x'])), -32602); assert.equal(await code(q('getBlock', [{ $gt: 0 }])), -32602); assert.equal(await code(q('getBlock', [slot, { encoding: 'jsonParsed' }])), -32602); assert.equal(await code(q('constructor', [])), -32601);
+  assert.equal((await (await own([q('getSlot', []), q('getHealth', [])])).json()).length, 2);
+  ok('apps read stored blocks through the RPC with web3.js, and bad requests get the usual errors');
+}
 const got = await j(`/api/blocks/${slot}`);
 const real = await fetch('https://api.mainnet-beta.solana.com', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBlock', params: [slot, { encoding: 'base64', transactionDetails: 'full', rewards: false, maxSupportedTransactionVersion: 1 }] }) }).then((r) => r.json());
 assert.equal(got.blockhash, real.result.blockhash); assert.deepEqual(got.transactions, real.result.transactions.map((t) => t.transaction[0]));

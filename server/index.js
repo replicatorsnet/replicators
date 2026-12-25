@@ -19,8 +19,7 @@ import { tokenMeta } from './config.js';
 import { randomBytes } from 'node:crypto';
 import { pages, rest, assets } from './pages/index.js';
 import { visitor } from './visitor.js';
-import { decodeSegment } from '../lib/segment.js';
-import { NODE } from '../lib/core.js';
+import { Blocks, rpcRoute } from './blocks.js';
 
 const log = (m) => console.log(new Date().toISOString(), m);
 const S = { ready: false, stopping: false };
@@ -40,6 +39,7 @@ pages(app, { S, stats: () => currentStats(), log });
 app.get('/token.json', (q, r) => r.json(tokenMeta(`${config.siteUrl}/token.png`)));
 app.get('/token.png', (q, r) => r.set('cache-control', 'public, max-age=86400').sendFile(fileURLToPath(new URL('../programs/token.png', import.meta.url))));
 launchRoutes(app, { S, json: express.json({ limit: '4kb' }), log });
+rpcRoute(app, { S, json: express.json({ limit: '32kb', type: () => true }), who: (q) => visitor(q, config.trustProxy), log });
 app.use('/api', (q, r, next) => (S.ready ? next() : r.status(503).json({ error: 'not ready' })));
 
 const wrap = (fn) => (q, r) => fn(q, r).catch((e) => { log(`${q.method} ${q.path}: ${e.message}`); if (!r.headersSent) r.status(500).json({ error: 'something went wrong' }); });
@@ -108,16 +108,9 @@ app.get('/api/wallets/:address', wrap(async (q, r) => {
 // Any stored Solana block, served by a miner out of its sealed copy.
 app.get('/api/blocks/:slot', limit(30), wrap(async (q, r) => {
   const slot = num(q.params.slot);
-  const s = slot === null ? null : await S.db.segments.findOne({ first: { $lte: slot }, last: { $gte: slot } });
-  const at = s?.offsets.find(([x]) => x === slot);
-  if (!at) return r.status(404).json({ error: 'slot not stored here' });
-  const [, o, len] = at, from = Math.floor(o / NODE), to = Math.ceil((o + len) / NODE);
-  const parts = [];
-  for (let a = from; a < to; a += 1024) { const x = await S.hub.read(s, a, Math.min(to, a + 1024)); if (!x) return r.status(503).json({ error: 'no miner holding this block is online' }); parts.push(x); }
-  const body = Buffer.concat(parts.map((p) => p.plain)).subarray(o - from * NODE, o - from * NODE + len);
-  const head = Buffer.alloc(12); head.write('SOLSEG1\0'); head.writeUInt32LE(1, 8);
-  const [b] = decodeSegment(new Uint8Array(Buffer.concat([head, body])));
-  r.json({ slot: b.slot, parentSlot: b.parentSlot, blockhash: b.blockhash, previousBlockhash: b.previousBlockhash, transactions: b.transactions.map((t) => t.toString('base64')), segment: s._id, segmentRoot: s.root, servedBy: [...new Set(parts.map((p) => p.miner))], ms: parts.reduce((n, p) => n + p.ms, 0) });
+  const b = slot === null ? null : await S.blocks.ask(slot);
+  if (!b) return b === false ? r.status(503).json({ error: 'no miner holding this block is online' }) : r.status(404).json({ error: 'slot not stored here' });
+  r.json({ slot: b.slot, parentSlot: b.parentSlot, blockhash: b.blockhash, previousBlockhash: b.previousBlockhash, transactions: b.transactions.map((t) => t.toString('base64')), segment: b.segment, segmentRoot: b.segmentRoot, servedBy: b.servedBy, ms: b.ms });
 }));
 app.use('/api', (q, r) => r.status(404).json({ error: 'not found' }));
 rest(app, { S, stats: () => currentStats(), log });
@@ -160,6 +153,7 @@ async function start() {
   S.verifier = verifier();
   const segments = (S.segments = new Segments({ db, rpc, core, log }));
   const hub = (S.hub = new Hub({ db, segments, verifier: S.verifier, core, chain, salt, log }));
+  S.blocks = new Blocks({ db, hub });
   log(`operator wallet ${operator.publicKey.toBase58()} needs SOL for transaction fees`);
   log(`fee wallet ${fees.publicKey.toBase58()}${config.tokenCa ? '' : ', nothing arrives until the token is launched'}`);
   log(`miners' treasury wallet ${S.treasury}, at most ${config.dayLimit / 1e9} SOL a day`);

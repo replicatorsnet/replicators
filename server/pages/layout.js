@@ -21,14 +21,14 @@ export const art = (name, alt = '', cls = 'art', first = true) => `<picture clas
 
 const buyLink = (t) => `https://raydium.io/launchpad/token/?mint=${t}`;
 export function header({ token, symbol, github }, at = '') {
-  const links = [['/#story', 'The story'], ['/#how', 'How it works'], ['/explorer', 'Explorer'], ['/whitepaper', 'Whitepaper'], ['/download', 'Get the app']];
+  const links = [['/#story', 'The story'], ['/#how', 'How it works'], ['/explorer', 'Explorer'], ['/rpc', 'RPC'], ['/whitepaper', 'Whitepaper'], ['/download', 'Get the app']];
   const nav = links.map(([h, t]) => `<a href="${h}"${h === at ? ' aria-current="page"' : ''}>${t}</a>`).join('') + (github ? out(github, 'GitHub') : '');
   return `<header><a class="brand" href="/">${mark()}Replicators</a><nav aria-label="Main">${nav}</nav>
 <div class="tok">${token ? `<button class="ca" data-copy="${esc(token)}" title="${esc(token)}" aria-label="Copy contract address ${esc(token)}">${esc(short(token))}</button><a class="btn small" href="${esc(buyLink(token))}" target="_blank" rel="noopener">Buy${symbol ? ` $${esc(symbol)}` : ''}</a>` : '<a class="btn small" href="/earn">Start earning</a>'}
 <button class="burger" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button></div></header>
 <div class="menu" id="menu" hidden><nav aria-label="Menu"><a href="/">Home</a><a href="/earn">Start earning</a>${nav}</nav>${token ? `<button class="ca whole" data-copy="${esc(token)}">${esc(token)}</button>` : ''}</div>`;
 }
-const footer = ({ stats: s, github }) => `<footer class="wrap"><a class="brand" href="/">${mark()}Replicators</a><nav aria-label="Footer"><a href="/earn">Start earning</a><a href="/explorer">Explorer</a><a href="/whitepaper">Whitepaper</a><a href="/download">Get the app</a>${s?.program ? out(acc(s.program), 'Program') : ''}${s?.treasury ? out(acc(s.treasury), 'Miners&#39; treasury') : ''}${github ? out(github, 'GitHub') : ''}${out(config.xUrl, 'X')}<!--email_off--><a href="mailto:dev@replicators.network">dev@replicators.network</a><!--/email_off--></nav></footer>`;
+const footer = ({ stats: s, github }) => `<footer class="wrap"><a class="brand" href="/">${mark()}Replicators</a><nav aria-label="Footer"><a href="/earn">Start earning</a><a href="/explorer">Explorer</a><a href="/rpc">RPC</a><a href="/whitepaper">Whitepaper</a><a href="/download">Get the app</a>${s?.program ? out(acc(s.program), 'Program') : ''}${s?.treasury ? out(acc(s.treasury), 'Miners&#39; treasury') : ''}${github ? out(github, 'GitHub') : ''}${out(config.xUrl, 'X')}<!--email_off--><a href="mailto:dev@replicators.network">dev@replicators.network</a><!--/email_off--></nav></footer>`;
 
 const ABOUT = 'Solana planned Replicators in 2019 and never finished them. Now your phone stores a piece of Solana and gets paid in SOL.';
 // kind names the script that brings the page to life.
