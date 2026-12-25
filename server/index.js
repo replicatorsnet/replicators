@@ -130,12 +130,14 @@ server.listen(config.port, () => log(`listening on ${config.port}`));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Repeats a job while this instance leads. One failure never stops the loop.
+const SOON = Symbol('soon');
 function loop(name, every, fn) {
   const run = (async () => {
     while (!S.stopping) {
-      const t = Date.now();
-      try { if (S.leader) await fn(); } catch (e) { log(`${name}: ${e.message}`); }
-      const until = t + every;
+      const t = Date.now(); let again = every;
+      // Takes over within a second of the older instance leaving, and looks again soon when there was nothing to do yet.
+      try { if (!S.leader) again = 500; else if (await fn() === SOON) again = Math.min(every, 5000); } catch (e) { log(`${name}: ${e.message}`); }
+      const until = t + again;
       while (!S.stopping && Date.now() < until) await sleep(Math.min(500, until - Date.now()));
     }
   })();
@@ -190,7 +192,7 @@ async function start() {
       if (S.stopping || !S.leader) return;
       if (!S.epochs) { await epochs.setup(); S.epochs = epochs; }
       if (!fresh) { await epochs.resume(); fresh = true; }
-      try { await epochs.run(); } catch (e) { fresh = false; throw e; }
+      try { if (await epochs.run() === null) return SOON; } catch (e) { fresh = false; throw e; }
     });
   };
   // Mining starts as soon as the storage program is there, fees as soon as theirs is.

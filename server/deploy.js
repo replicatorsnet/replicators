@@ -111,7 +111,7 @@ export class Deployer {
     for (let round = 0; ; round++) {
       const { blockhash, lastValidBlockHeight } = await this.chain.on((c) => c.getLatestBlockhash('confirmed'));
       const price = await this.chain.price(), left = new Map();
-      const refresh = async () => { have = await this.get(buffer) ?? have; for (const o of left.keys()) if (this.holds(have, p.so, o)) left.delete(o); };
+      let gone = 0; const refresh = async () => { const now = await this.get(buffer); if (now) { have = now; gone = 0; } else if (++gone > 2) throw new Error(`the upload of ${p.name} is not there any more, looking again`); for (const o of left.keys()) if (this.holds(have, p.so, o)) left.delete(o); };
       for (let o = 0; o < p.so.length; o += PART) left.set(o, null);
       await refresh(); if (!left.size && have) return buffer;
       if (round > 8) throw new Error(`the upload of ${p.name} does not finish`);

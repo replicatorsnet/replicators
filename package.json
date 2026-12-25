@@ -17,6 +17,7 @@
     "launch": "node admin/launch.js",
     "fees": "node admin/fees.js",
     "verify": "node admin/verify.js",
+    "backup": "node admin/backup.js",
     "build:core": "cd core && cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/replicator_core.wasm ../lib/core.wasm"
   },
   "dependencies": {
