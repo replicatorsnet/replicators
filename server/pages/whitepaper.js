@@ -51,7 +51,7 @@ ${node(60, 118, 'S₀')}${node(138, 118, 'S₁')}${node(218, 118, 'Sₚ')}<text 
 <path class="l" d="M440 138h72"/><text x="476" y="130" class="s">H</text><text x="476" y="158" class="s">8,000 times</text><text x="551" y="186" class="s">sealed last</text></svg>
 <figcaption>Figure 1. A node can be sealed only after the three it depends on, so a copy has to be made in order.</figcaption></figure>`;
 const FIG2 = `<figure><svg viewBox="0 0 720 150" role="img" aria-label="One round: seed, answers, record, payment"><path class="l" d="M40 60h640"/>
-${[[70, 'Seed', 'taken from SlotHashes'], [250, 'Answers', '16 nodes, 4 seconds'], [440, 'Record', 'roots written on Solana'], [630, 'Payment', 'SOL to every wallet']].map(([x, a, b], i) => `<circle cx="${x}" cy="60" r="7" class="${i ? '' : 'on'}"/><text x="${x}" y="38" class="b">${a}</text><text x="${x}" y="92" class="s">${b}</text>`).join('')}<path class="l" d="M70 116h560M70 111v10M630 111v10"/><text x="350" y="138" class="s">one round, every five minutes</text></svg><figcaption>Figure 2. One round.</figcaption></figure>`;
+${[[70, 'Seed', 'taken from SlotHashes'], [250, 'Answers', '8 nodes, 4 seconds'], [440, 'Record', 'roots written on Solana'], [630, 'Payment', 'SOL to every wallet']].map(([x, a, b], i) => `<circle cx="${x}" cy="60" r="7" class="${i ? '' : 'on'}"/><text x="${x}" y="38" class="b">${a}</text><text x="${x}" y="92" class="s">${b}</text>`).join('')}<path class="l" d="M70 116h560M70 111v10M630 111v10"/><text x="350" y="138" class="s">one round, every five minutes</text></svg><figcaption>Figure 2. One round.</figcaption></figure>`;
 const table = (head, rows) => `<div class="tw"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((d) => `<td>${d}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
 export function whitepaper(ctx) {
@@ -94,16 +94,16 @@ ${eq('( 1 - \\delta )^{64}', 7)}
 <p>Every five minutes a round begins. The program reads the newest entry of the SlotHashes sysvar itself and derives a seed for round ${$`e`}:</p>
 ${eq('r_{e} = H ( \\text{slot hash} \\Vert e )', 8)}
 <p>No one supplies the seed, so no one can choose it. Each copy must open the positions</p>
-${eq('c_{k} = H ( r_{e} \\Vert I \\Vert Q \\Vert k ) \\mod n , \\text{  } k = 0 , \\dots , 15', 9)}
-<p>within four seconds. An opening is a sealed node with its path to ${$`Q`}. The first also opens the parents and the original node, so sealing is checked again in every round. A proof for an 8 MiB copy is about 26 KB and is checked in milliseconds, on a server, on a phone or in a browser.</p>
+${eq('c_{k} = H ( r_{e} \\Vert I \\Vert Q \\Vert k ) \\mod n , \\text{  } k = 0 , \\dots , 7', 9)}
+<p>within four seconds of being asked. Every miner is asked at its own random moment in the first ten seconds of the round, so a large network answers smoothly. An opening is a sealed node with its path to ${$`Q`}. The first also opens the parents and the original node, so sealing is checked again in every round. A proof for an 8 MiB copy is about 15 KB and is checked in milliseconds, on a server, on a phone or in a browser.</p>
 ${FIG2}
 <p>A miner that has lost a fraction ${$`\delta`} of its copy is caught in one round with probability</p>
-${eq('P = 1 - ( 1 - \\delta )^{16}', 10)}
-<p>and in ${$`m`} rounds with probability ${$`1 - ( 1 - \delta )^{16m}`}. A day has 288 rounds.</p>
-${table(['Missing', 'Caught in one round', 'Caught within an hour'], [['1%', '14.9%', '85.5%'], ['5%', '56.0%', '99.99%'], ['10%', '81.5%', 'more than 99.99%'], ['25%', '99.0%', 'more than 99.99%'], ['50%', 'more than 99.99%', 'more than 99.99%']])}
+${eq('P = 1 - ( 1 - \\delta )^{8}', 10)}
+<p>and in ${$`m`} rounds with probability ${$`1 - ( 1 - \delta )^{8m}`}. A day has 288 rounds.</p>
+${table(['Missing', 'Caught in one round', 'Caught within an hour'], [['1%', '7.7%', '61.9%'], ['5%', '33.7%', '99.3%'], ['10%', '57.0%', 'more than 99.99%'], ['25%', '90.0%', 'more than 99.99%'], ['50%', '99.6%', 'more than 99.99%']])}
 
 <h2>6. The Cost of Cheating</h2>
-<p>A miner could discard the copy and rebuild it when a round begins. From nothing, this is the full chain of equation (6). At 60 nanoseconds per hash, the speed of a server processor with SHA instructions, it takes about four seconds, the whole of the window, before a single answer is sent.</p>
+<p>A miner could discard the copy and rebuild it when a round begins. From nothing, this is the full chain of equation (6). At 60 nanoseconds per hash, the speed of a server processor with SHA instructions, it takes about four seconds of a full processor core, for every copy and in every round. Keeping 8 MiB on a disk costs far less.</p>
 <p>A miner could keep part of the copy and recompute the rest. Because parents reach across all distances, a missing node pulls in other missing nodes, and the work grows quickly as less is kept. Let ${$`\alpha`} be the fraction kept. We compare the price of recomputing with the price of the disk it saves, at 0.01 USD for a core hour and 0.02 USD for a gigabyte month:</p>
 ${table(['Kept', 'Recomputing costs'], [['nothing', '534 times the disk it saves'], ['25%', 'at least 301 times'], ['50%', 'at least 9 times'], ['75%', 'at least 2 times'], ['90%', 'about the same']])}
 <p>Storing the copy is the cheapest way to answer. An honest phone does nothing between rounds. A dishonest one never stops hashing.</p>

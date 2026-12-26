@@ -1,6 +1,6 @@
 // Live connections: login, handing out segments, sealing, proof collection, block reads.
 import { WebSocketServer } from 'ws';
-import { randomBytes, createPublicKey, verify as edVerify } from 'node:crypto';
+import { randomInt, randomBytes, createPublicKey, verify as edVerify } from 'node:crypto';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
 import { config, proofParams } from './config.js';
@@ -77,6 +77,8 @@ export class Hub {
       await this.db.miners.updateOne({ _id: m.miner }, { $set: { chip, verifiedUntil: new Date(Date.now() + 7 * 86_400_000) } }, { upsert: true });
     } catch (e) { this.log(`phone check refused: ${e.message}`); }
     if (verified && this.guard?.refuses(m.payout, chip)) return refuse('this device cannot mine');
+    // Two more than are paid may stay, so one that just lost its line can come back before the old line is gone.
+    if (!verified && !m.attestation) { let n = 0; for (const x of this.conns.values()) if (x.payout === m.payout && !x.verified && x.miner !== m.miner) n++; if (n >= config.browsersPerWallet + 2) return refuse(`${config.browsersPerWallet} browsers already mine for this address`); }
     // The app shows its certificate once a day, and again when it hears it is not checked. A phone whose certificate is not
     // known yet hears that once and signs in again with it. Until it does, it counts like any other device.
     const show = verified && !chip && !this.asked.has(m.miner); if (verified && !chip) { verified = false; this.asked.add(m.miner); }
@@ -130,7 +132,7 @@ export class Hub {
     if (!c.miner) throw new Error('login first');
     if (h.type === 'proof') {
       const want = this.epoch?.index === h.epoch && this.epoch.want.get(`${c.miner}:${h.segment}`);
-      if (want && want.conn === c && !want.proof) { want.proof = body.slice(); want.ms = at - want.sent; }
+      if (want?.sent && want.conn === c && !want.proof) { want.proof = body.slice(); want.ms = at - want.sent; }
     } else if (h.type === 'seal-proof') {
       const job = c.sealing.get(h.segment);
       if (job?.seed && !job.busy) { job.busy = true; clearTimeout(job.timer); this.finishSeal(c, h.segment, job, body.slice()).catch((e) => this.log(`seal check failed: ${e.message}`)); }
@@ -171,20 +173,22 @@ export class Hub {
   }
   copiesOnline() { let n = 0; for (const c of this.conns.values()) n += c.active.size; return n; }
 
-  // Asks every connected copy at once and returns one result per copy.
+  // Asks every connected copy, each miner at a random moment that it is not told, and returns one result per copy.
   async challenge(index, seed) {
     const want = new Map();
     // Checked phones past the limit are asked and paid like any other device.
     const phones = [...this.conns.values()].filter((c) => c.verified && c.active.size), counted = phonesCounted(phones.map((c) => ({ id: c.miner, payout: c.payout, net: network(c.ip), chip: c.chip })), config.phonesPerWallet);
     if (phones.length > counted.size) this.log(`round ${index}: ${phones.length} checked phones, ${counted.size} draw from the phone share, most behind one certificate ${Math.max(...Object.values(Object.groupBy(phones, (c) => c.chip)).map((l) => l.length))} of ${new Set(phones.map((c) => c.chip)).size}`);
-    for (const c of this.conns.values()) for (const r of asked(c, counted)) want.set(`${c.miner}:${r.segment}`, { conn: c, copy: r, proof: null, sent: 0 });
+    const seats = new Map(), paid = (c) => { if (c.verified) return true; const n = (seats.get(c.payout) ?? 0) + (c.active.size ? 1 : 0); seats.set(c.payout, n); return n <= config.browsersPerWallet; };
+    for (const c of this.conns.values()) if (paid(c)) for (const r of asked(c, counted)) want.set(`${c.miner}:${r.segment}`, { conn: c, copy: r, proof: null, sent: 0 });
     this.epoch = { index, want };
-    for (const c of this.conns.values()) {
-      const segs = asked(c, counted).map((r) => r.segment);
-      if (!segs.length) continue;
-      const now = Date.now();
-      for (const s of segs) { const w = want.get(`${c.miner}:${s}`); if (w) w.sent = now; }
-      this.send(c, { type: 'challenge', epoch: index, seed: hex(seed), opens: config.opens, labels: config.labels, segments: segs, deadlineMs: config.deadlineMs });
+    const each = new Map(); for (const w of want.values()) each.set(w.conn, [...(each.get(w.conn) ?? []), w]);
+    const line = [...each].map(([c, ws]) => ({ c, ws, at: randomInt(config.askSpreadMs + 1) })).sort((a, b) => a.at - b.at), start = Date.now();
+    for (const { c, ws, at } of line) {
+      const early = start + at - Date.now(); if (early > 0) await new Promise((r) => setTimeout(r, early));
+      // Whoever reconnected in between is asked on the new line.
+      const to = this.conns.get(c.miner) ?? c, now = Date.now(), segs = ws.map((w) => { w.conn = to; w.sent = now; return w.copy.segment; });
+      this.send(to, { type: 'challenge', epoch: index, seed: hex(seed), opens: config.opens, labels: config.labels, segments: segs, deadlineMs: config.deadlineMs });
     }
     await new Promise((r) => setTimeout(r, config.deadlineMs + 250));
     this.epoch = null;

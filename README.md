@@ -34,7 +34,7 @@ It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It 
 1. Finalized mainnet blocks are packed into segments. The layout is fixed, so fetching the same slots from any Solana RPC gives the same fingerprint.
 2. A miner downloads a segment, checks it, and seals it into a copy unique to its key.
 3. It commits to the copy. A later blockhash picks 64 places, and the miner proves each was sealed correctly.
-4. Every 5 minutes the program takes a new seed from Solana. Each copy has 4 seconds to answer 16 questions.
+4. Every 5 minutes the program takes a new seed from Solana. Each miner is asked at a random moment in the next 10 seconds, and has 4 seconds to answer 8 questions for every copy.
 5. The results and the payout list are recorded on chain, then the treasury pays each wallet with a plain SOL transfer. The transfer's note names the epoch, so any payment can be traced to the proofs behind it.
 6. Anyone can read a stored block at `/api/blocks/:slot`. It is served from a miner's copy and checked on the way.
 7. Apps read the same blocks through a Solana RPC at `/rpc`. It answers `getBlock`, `getBlocks`, `getBlocksWithLimit`, `getFirstAvailableBlock`, `getSlot`, `getHealth` and `getGenesisHash`, so `new Connection('https://replicators.network/rpc')` works in web3.js.
@@ -48,6 +48,7 @@ It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It 
 - **Then every 5 minutes**, by how much data was proven. Small amounts add up until they reach 0.00005 SOL.
 - **At most 10 SOL a day**, spread over the day. Each epoch gets an even part of what is left, never more than twice an even slice, and never more than 1/288 of the treasury.
 - **At most 0.1 SOL a day for one miner**, multiplied by its boost. What that holds back stays in the treasury.
+- **Up to 10 browsers for one wallet.** Phones with the app are counted separately.
 
 ### Holding the token
 

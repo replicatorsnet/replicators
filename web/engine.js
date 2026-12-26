@@ -51,6 +51,7 @@ const on = {
     const r = d.reason;
     if (/not a Solana wallet/.test(r)) return quit(true, 'That address cannot receive SOL here. Use your own wallet address.');
     if (r === 'opened somewhere else') return quit(true, 'Your phone is already mining in another window.');
+    if (/browsers already mine/.test(r)) return quit(true, 'This wallet already has 10 browsers mining. Add phones with the app to earn more.');
     if (r === 'old browser') return quit(true, 'This browser is too old. Update it, or use Chrome or Safari.');
     if (tries++ < 5) { set({ phase: 'offline' }); worker?.terminate(); worker = null; again = setTimeout(() => begin(state.to), 2000 * tries); return; }
     quit(false, 'Could not start. Please try again.');

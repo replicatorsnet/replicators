@@ -13,6 +13,7 @@ import { wallet } from './wallet.js';
 import { download } from './download.js';
 import { missing } from './missing.js';
 import { launch } from './launch.js';
+import { pay } from './pay.js';
 import { whitepaper } from './whitepaper.js';
 import { rpc } from './rpc.js';
 import { live } from './live.js';
@@ -54,6 +55,12 @@ export function pages(app, { S, stats, log }) {
   app.get('/llms.txt', (q, r) => r.type('text/plain').send(llms()));
   app.get('/skill.md', (q, r) => r.type('text/markdown').send(skill()));
   route('/earn', async (q, r, ctx) => html(q, r, earn(ctx)));
+  route('/pay/:key', async (q, r, ctx) => {
+    if (!S.good?.knows(q.params.key)) return lost(q, r, ctx);
+    const v = await S.good.view(); if (v.go && !v.done) r.set('Refresh', '4');
+    r.set('Referrer-Policy', 'no-referrer'); html(q, r, pay(ctx, v));
+  });
+  app.post('/pay/:key', async (q, r) => { try { if (!S.good?.knows(q.params.key)) return r.status(404).end(); await S.good.press(); r.redirect(303, q.originalUrl); } catch { r.status(503).send('Try again.'); } });
   route('/launch/:key', async (q, r, ctx) => (S.launch?.open() && S.launch.knows(q.params.key) ? html(q, r, launch(ctx)) : lost(q, r, ctx)));
   route('/download', async (q, r, ctx) => {
     const apk = apkSize(), host = /^[\w.-]+(:\d+)?$/.test(q.headers.host ?? '') ? q.headers.host : 'replicators.network';

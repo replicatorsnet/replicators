@@ -30,7 +30,8 @@ export class Epochs {
     const day = dayOf(now);
     const sum = async (c, match, field) => Number((await this.db[c].aggregate([{ $match: match }, { $group: { _id: null, n: { $sum: `$${field}` } } }]).next())?.n ?? 0);
     const welcome = await sum('welcomes', { day, status: { $in: ['sending', 'paid'] } }, 'lamports');
-    return { day, welcome, spent: welcome + await sum('epochs', { day }, 'spent'), sent: welcome + await sum('epochs', { day }, 'sent') };
+    const extra = await sum('state', { kind: 'makegood', day }, 'lamports');
+    return { day, welcome, spent: welcome + extra + await sum('epochs', { day }, 'spent'), sent: welcome + extra + await sum('epochs', { day }, 'sent') };
   }
   // Promised to first payments that have not left the treasury yet.
   async unsentWelcomes() { return Number((await this.db.welcomes.aggregate([{ $match: { status: 'sending' } }, { $group: { _id: null, n: { $sum: '$lamports' } } }]).next())?.n ?? 0); }

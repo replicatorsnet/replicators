@@ -42,10 +42,12 @@ export const config = {
   welcomePerIp: int('WELCOME_PER_IP', 1),  // for miners that are not verified phones
   phoneShareBps: int('PHONE_SHARE_BPS', 8000), // part of an epoch for hardware verified phones
   phonesPerWallet: int('PHONES_PER_WALLET', 3), // checked phones that draw from that part, per wallet and per internet connection
+  browsersPerWallet: int('BROWSERS_PER_WALLET', 10), // miners that are not checked phones and are paid, per wallet
   farmPhones: int('FARM_PHONES', 10), // more checked phones than this behind one certificate in a week are a farm
   blockedWallets: (e.BLOCKED_WALLETS || '').split(',').map((s) => s.trim()).filter(Boolean), // refused, with every device that mines for them
   // Holding the token in the payout wallet raises a miner's share of a round: whole coins and the boost in 1/10,000.
   boosts: [[100_000, 12_500], [500_000, 15_000], [1_000_000, 20_000], [5_000_000, 30_000]],
+  makeGood: e.MAKE_GOOD || '', // rounds miners missed, such as 248-250x2. Paid once
   minPayout: int('MIN_PAYOUT_LAMPORTS', 50_000),
 
   segmentLevel: int('SEGMENT_LEVEL', 13),     // 8 MiB
@@ -53,9 +55,10 @@ export const config = {
   replicaTarget: int('REPLICA_TARGET', 20),
   iters: int('SEAL_ITERS', 8000),
   sealOpens: int('SEAL_OPENS', 64),
-  opens: int('PROOF_OPENS', 16),
+  opens: int('PROOF_OPENS', 8),
   labels: int('PROOF_LABELS', 1),
   deadlineMs: int('PROOF_DEADLINE_MS', 4000),
+  askSpreadMs: int('PROOF_SPREAD_MS', 10_000), // miners are asked at random moments inside this, so the answers do not all arrive at once
   sealDeadlineMs: int('SEAL_DEADLINE_MS', 60_000),
   maxCopies: int('MAX_COPIES', 4),
   maxCopiesPhone: int('MAX_COPIES_PHONE', 16),

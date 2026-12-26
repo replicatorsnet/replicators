@@ -11,6 +11,7 @@ import { Segments } from './segments.js';
 import { Hub, wallet } from './hub.js';
 import { Epochs } from './epochs.js';
 import { Payer } from './payer.js';
+import { MakeGood, parse } from './makegood.js';
 import { Fees } from './fees.js';
 import { Deployer, readKey } from './deploy.js';
 import { Launch, launchRoutes, launched } from './launch.js';
@@ -188,7 +189,12 @@ async function start() {
     const payer = new Payer({ db, chain, operator, treasury, log });
     const epochs = new Epochs({ db, chain, hub, operator, treasury, payer, log });
     loop('first payments', 1500, () => S.epochs?.welcome());
-    let fresh = false;
+    if (config.makeGood) {
+      const good = (S.good = new MakeGood({ db, chain, epochs, payer, treasury, guard, what: parse(config.makeGood), dayLimit: config.dayLimit, log }));
+      good.link().then((l) => log(`READY TO PAY rounds ${config.makeGood}. Open this private link: ${l}`)).catch((e) => log(`make good: ${e.message}`));
+      loop('make good', 3000, async () => { if (S.epochs && !good.done) good.done = !!(await good.run())?.done; });
+    }
+    let fresh = false, begun = false; const born = Date.now();
     loop('epochs', config.epochSeconds * 1000, async () => {
       for (let said = false; !S.stopping && S.leader;) {
         const bal = await chain.balance(operator.publicKey);
@@ -199,6 +205,8 @@ async function start() {
       if (S.stopping || !S.leader) return;
       if (!S.epochs) { await epochs.setup(); S.epochs = epochs; }
       if (!fresh) { await epochs.resume(); fresh = true; }
+      // After a restart the next round keeps its time, and miners get a minute to come back first.
+      if (!begun) { const last = await db.epochs.find({}, { projection: { created: 1 } }).sort({ _id: -1 }).limit(1).next(); if (last && Date.now() < Math.max(+last.created + config.epochSeconds * 1000, born + 75_000)) return SOON; begun = true; }
       try { if (await epochs.run() === null) return SOON; } catch (e) { fresh = false; throw e; }
     });
   };
