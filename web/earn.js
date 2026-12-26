@@ -35,7 +35,9 @@ export default function () {
     if (pays.length && list.dataset.k !== pk) { list.dataset.k = pk; list.replaceChildren(...pays.slice(0, 20).map((p) => { const t = el('time'); t.dateTime = p.at; return el('li', {}, el('b', {}, `${sol(p.lamports)} SOL`), el('span', {}, p.first ? 'First payment' : 'For your proofs'), el('span', { className: 'dim' }, t), el('a', { className: 'go', href: `https://solscan.io/tx/${p.tx}`, target: '_blank', rel: 'noopener' }, 'See on Solscan')); })); local(list); }
     if (event === 'ask') scene?.ask(); if (event === 'paid') scene?.pay();
   }
-  const canAdd = () => { $('install').hidden = !!alone || inApp || !(install || ios); };
+  // On Android the button at the top leads to the real app. A saved page looks the same, but stops when it is closed.
+  const app = $('getapp'), android = /Android/.test(navigator.userAgent) && !!app; if (app) app.hidden = !android;
+  const canAdd = () => { $('install').hidden = !!alone || inApp || android || !(install || ios); };
   $('install').onclick = async () => { const i = useInstall(); if (i) { i.prompt(); await i.userChoice.catch(() => {}); canAdd(); } else if (ios) $('how-ios').hidden = !$('how-ios').hidden; };
   $('stop').onclick = () => { stop(); $('to').focus({ preventScroll: true }); };
   addEventListener('can-install', canAdd); canAdd();

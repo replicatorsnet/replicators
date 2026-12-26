@@ -34,7 +34,7 @@ export function pages(app, { S, stats, log }) {
   const context = async () => {
     let s = null;
     if (S.ready) try { s = await stats(); } catch (e) { log(`page: ${e.message}`); }
-    return { stats: s && { ...s }, token: config.tokenCa, symbol: config.tokenSymbol, github: config.githubUrl, ours: config.ourPost, proofsKept: config.proofsKept };
+    return { stats: s && { ...s }, apk: apkSize() > 0, token: config.tokenCa, symbol: config.tokenSymbol, github: config.githubUrl, ours: config.ourPost, proofsKept: config.proofsKept };
   };
   // A page still opens when something behind it fails, with what is known.
   const get = async (fn, other) => { if (!S.ready) return other; try { return await fn(); } catch (e) { log(`page: ${e.message}`); return other; } };
