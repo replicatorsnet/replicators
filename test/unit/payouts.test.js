@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { epochBudget, splitEpoch, boostOf, heldOf, payoutTree } from '../../lib/payouts.js';
+import { epochBudget, splitEpoch, boostOf, heldOf, payoutTree, phonesCounted } from '../../lib/payouts.js';
 const SOL = 1e9, LIMIT = 10 * SOL, MIN5 = 300_000, D = 86_400_000, rich = BigInt(1e6 * SOL);
 const day = 20_000 * D;
 const at = (o) => epochBudget({ dayLimit: LIMIT, spentToday: 0, treasury: rich, now: day, epochMs: MIN5, ...o });
@@ -71,4 +71,15 @@ test('a boost moves shares and never the total', () => {
   const two = splitEpoch([{ id: 'a', bytes: 8, boost: 20_000 }, { id: 'b', bytes: 8 }], 900n, 8000);
   assert.deepEqual([...two], [['a', 600n], ['b', 300n]]);
   assert.deepEqual([...splitEpoch([{ id: 'a', bytes: 8, boost: 20_000 }, { id: 'b', bytes: 8 }], 900n, 8000, 100)], [['a', 200n], ['b', 100n]]);
+});
+
+test('three checked phones per wallet and per connection draw from the phone share', () => {
+  const farm = Array.from({ length: 80 }, (_, i) => ({ id: `f${i}`, payout: 'farm', net: `n${i}` }));
+  const same = Array.from({ length: 80 }, (_, i) => ({ id: `s${i}`, payout: `w${i}`, net: 'home' }));
+  assert.deepEqual([...phonesCounted(farm, 3)], ['f0', 'f1', 'f2']);
+  assert.equal(phonesCounted(same, 3).size, 3);
+  // one wallet with many phones leaves room for the people on its connection
+  const shared = [...farm.map((p) => ({ ...p, net: 'cafe' })), { id: 'a', payout: 'A', net: 'cafe' }, { id: 'b', payout: 'B', net: 'cafe' }];
+  assert.deepEqual([...phonesCounted(shared, 3)].sort(), ['a', 'b', 'f0']);
+  assert.equal(phonesCounted([{ id: 'x', payout: 'X', net: '1' }, { id: 'y', payout: 'X', net: '1' }], 3).size, 2);
 });

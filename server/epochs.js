@@ -114,7 +114,7 @@ export class Epochs {
     const paid = new Map(pay.map((p) => [p.to, p.lamports])), tree = payoutTree(i, pay);
     await this.db.epochs.updateOne({ _id: i }, { $set: {
       status: 'proven', slot: open.lastOpenSlot, seed: hex(open.seed), treasury: this.treasury.publicKey.toBase58(),
-      params: { ...proofParams(), phoneShareBps: config.phoneShareBps, minerLimit: most, pageSize: PAGE, ...(token && { token, boosts: TIERS }) }, rule, budget: String(budget), results,
+      params: { ...proofParams(), phoneShareBps: config.phoneShareBps, phonesPerWallet: config.phonesPerWallet, minerLimit: most, pageSize: PAGE, ...(token && { token, boosts: TIERS }) }, rule, budget: String(budget), results,
       miners: rows.map((m) => ({ miner: m.id, payout: m.payout, verified: m.verified, bytes: m.bytes, earned: String(m.earned), ...(token && { coins: String(m.coins), boost: m.boost }) })),
       accounts: [...acc].filter(([to, a]) => a.earned > 0n || paid.has(to)).map(([to, a]) => ({ to, before: String(a.before), earned: String(a.earned), paid: String(paid.get(to) ?? 0n) })),
       proofsRoot: hex(proofsRoot(i, results)), payoutsRoot: hex(tree.root), total: String(tree.total), pages: tree.pages.length,

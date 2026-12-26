@@ -8,13 +8,16 @@ import { sha256, hex, unhex, u64 } from '../lib/bytes.js';
 import { loginMessage, unframe } from '../lib/miner.js';
 import { checkPhone, revocations } from './attest.js';
 import { NODE } from '../lib/core.js';
-import { dayOf } from '../lib/payouts.js';
+import { dayOf, phonesCounted } from '../lib/payouts.js';
 
 const SPKI = Buffer.from('302a300506032b6570032100', 'hex');
 const goodSig = (msg, pub, sig) => { try { return edVerify(null, msg, createPublicKey({ key: Buffer.concat([SPKI, pub]), format: 'der', type: 'spki' }), sig); } catch { return false; } };
 // A wallet someone holds the key to. Program addresses and special accounts are refused.
 export const wallet = (s) => { try { const b = bs58.decode(s); return b.length === 32 && PublicKey.isOnCurve(b) && !/^(Sysvar|1111)/.test(s); } catch { return false; } };
 export const sealSeed = (blockhash, miner, segment) => sha256(Buffer.from('replicators/seal-seed/v1'), bs58.decode(blockhash), bs58.decode(miner), u64(segment));
+// One internet connection: an IPv4 address, or the /64 an IPv6 address belongs to.
+export const network = (ip) => { const net = String(ip).replace(/^::ffff:/, ''); return net.includes(':') ? net.split(':').slice(0, 4).join(':') : net; };
+const asked = (c, counted) => { const all = [...c.active.values()]; return c.verified && !counted.has(c.miner) ? all.slice(0, config.maxCopies) : all; };
 export const attestChallenge = (nonce, miner, payout) => sha256(Buffer.from(`replicators.network attestation\n${nonce}\n${miner}\n${payout}`));
 
 export class Hub {
@@ -65,6 +68,8 @@ export class Hub {
     if (pub.length !== 32 || sig.length !== 64 || !wallet(m.payout)) return refuse('that is not a Solana wallet address');
     if (!goodSig(loginMessage(c.nonce, m.miner, m.payout), pub, sig)) return refuse('bad signature');
     const known = await this.db.miners.findOne({ _id: m.miner });
+    // A device keeps the wallet it last mined for, so a blocked one cannot come back by naming another.
+    if (config.blockedWallets.includes(m.payout) || config.blockedWallets.includes(known?.payout)) return refuse('this wallet cannot mine');
     let verified = known?.verifiedUntil > new Date();
     if (m.attestation && config.androidSigner) try {
       checkPhone(m.attestation, { challenge: attestChallenge(c.nonce, m.miner, m.payout), packageName: config.androidPackage, signer: config.androidSigner, revoked: await revocations() });
@@ -163,10 +168,13 @@ export class Hub {
   // Asks every connected copy at once and returns one result per copy.
   async challenge(index, seed) {
     const want = new Map();
-    for (const c of this.conns.values()) for (const r of c.active.values()) want.set(`${c.miner}:${r.segment}`, { conn: c, copy: r, proof: null, sent: 0 });
+    // Checked phones past the limit are asked and paid like any other device.
+    const phones = [...this.conns.values()].filter((c) => c.verified && c.active.size), counted = phonesCounted(phones.map((c) => ({ id: c.miner, payout: c.payout, net: network(c.ip) })), config.phonesPerWallet);
+    if (phones.length > counted.size) this.log(`round ${index}: ${phones.length} checked phones, ${counted.size} draw from the phone share`);
+    for (const c of this.conns.values()) for (const r of asked(c, counted)) want.set(`${c.miner}:${r.segment}`, { conn: c, copy: r, proof: null, sent: 0 });
     this.epoch = { index, want };
     for (const c of this.conns.values()) {
-      const segs = [...c.active.keys()];
+      const segs = asked(c, counted).map((r) => r.segment);
       if (!segs.length) continue;
       const now = Date.now();
       for (const s of segs) { const w = want.get(`${c.miner}:${s}`); if (w) w.sent = now; }
@@ -178,7 +186,7 @@ export class Hub {
     let room = config.proofsPerEpoch;
     const out = await Promise.all([...want.values()].map(async (w) => {
       const { conn: c, copy } = w;
-      const row = { miner: c.miner, payout: c.payout, verified: c.verified, segment: copy.segment, sealedRoot: copy.sealedRoot, level: copy.level, bytes: copy.bytes, ms: w.ms ?? null, check: 255, proofHash: '00'.repeat(32) };
+      const row = { miner: c.miner, payout: c.payout, verified: counted.has(c.miner), segment: copy.segment, sealedRoot: copy.sealedRoot, level: copy.level, bytes: copy.bytes, ms: w.ms ?? null, check: 255, proofHash: '00'.repeat(32) };
       if (!w.proof) return row;
       row.proofHash = hex(sha256(w.proof));
       if (w.ms > config.deadlineMs) return { ...row, check: 254 };

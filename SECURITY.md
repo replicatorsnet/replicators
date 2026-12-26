@@ -38,7 +38,7 @@ Storing the copy is the cheapest way to answer.
 
 ### Many identities
 
-Pay follows bytes proven, so splitting one disk across a thousand keys earns the same as one key. Phones that pass hardware attestation have their own share of each epoch (80% by default), which servers cannot enter: the phone's security chip signs that the app is ours, unmodified, on a locked device.
+Pay follows bytes proven, so splitting one disk across a thousand keys earns the same as one key. Phones that pass hardware attestation have their own share of each epoch (80% by default), which servers cannot enter: the phone's security chip signs that the app is ours, unmodified, on a locked device. At most three phones per wallet and per internet connection draw from it. Any more earn like every other device. Wallets that run phone farms are refused, together with the devices that mined for them.
 
 ## Checking it
 

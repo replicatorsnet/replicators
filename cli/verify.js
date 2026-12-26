@@ -82,6 +82,11 @@ export async function verifyEpoch({ url, rpc, epoch, program, say = console.log 
   }
   const earned = splitEpoch([...m.values()], BigInt(e.budget), e.params.phoneShareBps, e.params.minerLimit);
   R.line(e.miners.length === m.size && e.miners.every((x) => String(earned.get(x.miner) ?? 0n) === x.earned && m.get(x.miner)?.payout === x.payout), 'every miner earned exactly their share of the data they proved');
+  if (e.params.phonesPerWallet) {
+    const n = new Map();
+    for (const x of e.miners) if (x.verified) n.set(x.payout, (n.get(x.payout) ?? 0) + 1);
+    R.line([...n.values()].every((k) => k <= e.params.phonesPerWallet), `no wallet drew from the phone share with more than ${e.params.phonesPerWallet} phones`);
+  }
   const by = new Map();
   for (const x of e.miners) by.set(x.payout, (by.get(x.payout) ?? 0n) + BigInt(x.earned));
   R.line(e.accounts.every((a) => String(by.get(a.to) ?? 0n) === a.earned && (a.paid === '0' || BigInt(a.paid) === BigInt(a.before) + BigInt(a.earned))), 'every payment is what the wallet had earned, nothing added');
