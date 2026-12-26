@@ -39,6 +39,8 @@ It is a fork of Solana's Archiver subsystem, not a fork of the Solana chain. It 
 6. Anyone can read a stored block at `/api/blocks/:slot`. It is served from a miner's copy and checked on the way.
 7. Apps read the same blocks through a Solana RPC at `/rpc`. It answers `getBlock`, `getBlocks`, `getBlocksWithLimit`, `getFirstAvailableBlock`, `getSlot`, `getHealth` and `getGenesisHash`, so `new Connection('https://replicators.network/rpc')` works in web3.js.
 8. `/live` is an app built on that RPC. It reads the newest blocks in the browser and stacks every transaction by the program it used.
+9. `/data` is the same blocks as training data for AI: JSON lines, one decoded transaction in each row, with a plain sentence. `load_dataset("json", data_files="https://replicators.network/data/latest.jsonl.gz")` opens the newest file, and `/data/index.json` lists them all.
+10. AI agents read blocks over MCP at `/mcp`, with no key. The tools are in `server/mcp.js`, and `/llms.txt` and `/skill.md` tell an agent how to use them.
 
 ## Payments
 

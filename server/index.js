@@ -19,6 +19,9 @@ import { tokenMeta } from './config.js';
 import { randomBytes } from 'node:crypto';
 import { pages, rest, assets } from './pages/index.js';
 import { visitor } from './visitor.js';
+import { Guard } from './guard.js';
+import { Dataset, datasetRoutes } from './dataset.js';
+import { mcpRoute } from './mcp.js';
 import { Blocks, rpcRoute } from './blocks.js';
 
 const log = (m) => console.log(new Date().toISOString(), m);
@@ -40,6 +43,7 @@ app.get('/token.json', (q, r) => r.json(tokenMeta(`${config.siteUrl}/token.png`)
 app.get('/token.png', (q, r) => r.set('cache-control', 'public, max-age=86400').sendFile(fileURLToPath(new URL('../programs/token.png', import.meta.url))));
 launchRoutes(app, { S, json: express.json({ limit: '4kb' }), log });
 rpcRoute(app, { S, json: express.json({ limit: '32kb', type: () => true }), who: (q) => visitor(q, config.trustProxy), log });
+mcpRoute(app, { S, stats: () => currentStats(), json: express.json({ limit: '64kb', type: () => true }), who: (q) => visitor(q, config.trustProxy), log });
 app.use('/api', (q, r, next) => (S.ready ? next() : r.status(503).json({ error: 'not ready' })));
 
 const wrap = (fn) => (q, r) => fn(q, r).catch((e) => { log(`${q.method} ${q.path}: ${e.message}`); if (!r.headersSent) r.status(500).json({ error: 'something went wrong' }); });
@@ -47,6 +51,7 @@ const num = (v) => (/^\d{1,15}$/.test(v) ? Number(v) : null);
 const hits = new Map();
 setInterval(() => hits.clear(), 60_000).unref();
 const limit = (n) => (q, r, next) => { const k = `${visitor(q, config.trustProxy)} ${q.route.path}`; const v = (hits.get(k) ?? 0) + 1; hits.set(k, v); v > n ? r.status(429).json({ error: 'slow down' }) : next(); };
+datasetRoutes(app, { S, limit, wrap });
 const clean = ({ _id, offsets, ...s }) => ({ index: _id, ...s });
 
 let cached, cachedAt = 0;
@@ -152,8 +157,10 @@ async function start() {
   const rpc = new Rpc([...config.ledgerRpc, ...PUBLIC_RPCS], { gap: config.ledgerGap });
   S.verifier = verifier();
   const segments = (S.segments = new Segments({ db, rpc, core, log }));
-  const hub = (S.hub = new Hub({ db, segments, verifier: S.verifier, core, chain, salt, log }));
+  const guard = (S.guard = new Guard({ db, log })); await guard.load();
+  const hub = (S.hub = new Hub({ db, guard, segments, verifier: S.verifier, core, chain, salt, log }));
   S.blocks = new Blocks({ db, hub });
+  S.dataset = new Dataset({ db, segments, log });
   log(`operator wallet ${operator.publicKey.toBase58()} needs SOL for transaction fees`);
   log(`fee wallet ${fees.publicKey.toBase58()}${config.tokenCa ? '' : ', nothing arrives until the token is launched'}`);
   log(`miners' treasury wallet ${S.treasury}, at most ${config.dayLimit / 1e9} SOL a day`);
@@ -165,6 +172,8 @@ async function start() {
   await token();
   S.ready = true;
 
+  loop('guard', 60_000, () => guard.sweep(hub));
+  const making = setInterval(() => { S.dataset.fresh().catch((e) => log(`dataset: ${e.message}`)); }, 20_000); making.unref();
   loop('segments', 5000, async () => {
     for (const level of [config.starterLevel, config.segmentLevel]) if (await segments.needMore(level) && await segments.create(level)) hub.wake();
     if (!S.epochs) return;

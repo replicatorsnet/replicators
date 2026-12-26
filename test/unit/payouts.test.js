@@ -83,3 +83,10 @@ test('three checked phones per wallet and per connection draw from the phone sha
   assert.deepEqual([...phonesCounted(shared, 3)].sort(), ['a', 'b', 'f0']);
   assert.equal(phonesCounted([{ id: 'x', payout: 'X', net: '1' }, { id: 'y', payout: 'X', net: '1' }], 3).size, 2);
 });
+
+test('many wallets on many connections still count as one phone certificate', () => {
+  const farm = Array.from({ length: 90 }, (_, i) => ({ id: `f${i}`, payout: `w${i % 30}`, net: `n${i}`, chip: 'one' }));
+  const people = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, payout: `p${i}`, net: `h${i}`, chip: `c${i}` }));
+  const c = phonesCounted([...farm, ...people], 3);
+  assert.equal(c.size, 13); for (const p of people) assert.ok(c.has(p.id));
+});

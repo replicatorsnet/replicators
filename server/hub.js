@@ -21,8 +21,8 @@ const asked = (c, counted) => { const all = [...c.active.values()]; return c.ver
 export const attestChallenge = (nonce, miner, payout) => sha256(Buffer.from(`replicators.network attestation\n${nonce}\n${miner}\n${payout}`));
 
 export class Hub {
-  constructor({ db, segments, verifier, core, chain, salt, log }) {
-    Object.assign(this, { db, segments, verifier, core, chain, salt, log, conns: new Map(), ips: new Map(), left: new Map(), reads: new Map(), epoch: null });
+  constructor({ db, guard, segments, verifier, core, chain, salt, log }) {
+    Object.assign(this, { db, guard, segments, verifier, core, chain, salt, log, conns: new Map(), ips: new Map(), left: new Map(), reads: new Map(), asked: new Set(), epoch: null });
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 2_000_000, perMessageDeflate: false });
     this.beat = setInterval(() => { for (const ws of this.wss.clients) { if (ws.dead) ws.terminate(); else { ws.dead = true; ws.ping(); } } }, 25_000);
   }
@@ -69,17 +69,21 @@ export class Hub {
     if (!goodSig(loginMessage(c.nonce, m.miner, m.payout), pub, sig)) return refuse('bad signature');
     const known = await this.db.miners.findOne({ _id: m.miner });
     // A device keeps the wallet it last mined for, so a blocked one cannot come back by naming another.
-    if (config.blockedWallets.includes(m.payout) || config.blockedWallets.includes(known?.payout)) return refuse('this wallet cannot mine');
-    let verified = known?.verifiedUntil > new Date();
+    if (this.guard?.refuses(m.payout, '', known)) return refuse('this wallet cannot mine');
+    let verified = known?.verifiedUntil > new Date(), chip = known?.chip ?? '';
     if (m.attestation && config.androidSigner) try {
-      checkPhone(m.attestation, { challenge: attestChallenge(c.nonce, m.miner, m.payout), packageName: config.androidPackage, signer: config.androidSigner, revoked: await revocations() });
-      verified = true;
-      await this.db.miners.updateOne({ _id: m.miner }, { $set: { verifiedUntil: new Date(Date.now() + 7 * 86_400_000) } }, { upsert: true });
+      const seen = checkPhone(m.attestation, { challenge: attestChallenge(c.nonce, m.miner, m.payout), packageName: config.androidPackage, signer: config.androidSigner, revoked: await revocations() });
+      verified = true; chip = hex(sha256(seen.certs[1].publicKey.export({ type: 'spki', format: 'der' }))); // the certificate the phone's chip signs with
+      await this.db.miners.updateOne({ _id: m.miner }, { $set: { chip, verifiedUntil: new Date(Date.now() + 7 * 86_400_000) } }, { upsert: true });
     } catch (e) { this.log(`phone check refused: ${e.message}`); }
+    if (verified && this.guard?.refuses(m.payout, chip)) return refuse('this device cannot mine');
+    // The app shows its certificate once a day, and again when it hears it is not checked. A phone whose certificate is not
+    // known yet hears that once and signs in again with it. Until it does, it counts like any other device.
+    const show = verified && !chip && !this.asked.has(m.miner); if (verified && !chip) { verified = false; this.asked.add(m.miner); }
     await this.db.miners.updateOne({ _id: m.miner }, { $set: { payout: m.payout, seen: new Date() }, $setOnInsert: { joined: new Date() } }, { upsert: true });
     this.conns.get(m.miner)?.ws.close(4001, 'opened somewhere else');
     const ceiling = verified ? config.maxCopiesPhone : config.maxCopies;
-    Object.assign(c, { miner: m.miner, pub, payout: m.payout, verified, max: Number.isSafeInteger(m.max) && m.max > 0 ? Math.min(m.max, ceiling) : ceiling });
+    Object.assign(c, { miner: m.miner, pub, payout: m.payout, verified, chip, max: Number.isSafeInteger(m.max) && m.max > 0 ? Math.min(m.max, ceiling) : ceiling });
     const rows = await this.db.copies.find({ miner: m.miner, state: 'active' }).toArray();
     // A copy sealed under older settings cannot be proven under the current ones.
     const live = rows.filter((r) => r.iters === config.iters);
@@ -89,6 +93,7 @@ export class Hub {
     this.conns.set(m.miner, c);
     const acct = await this.db.accounts.findOne({ _id: m.payout });
     this.send(c, { type: 'ready', verified, owed: String(acct?.owed ?? 0), copies: live.map((r) => ({ segment: r.segment, sealedRoot: r.sealedRoot })) });
+    if (show) setTimeout(() => c.ws.close(4004, 'show your certificate'), 3000).unref();
   }
 
   async assign(c) {
@@ -155,7 +160,8 @@ export class Hub {
     c.welcomed = true;
     const net = c.ip.replace(/^::ffff:/, '');
     const ip = hex(sha256(this.salt, Buffer.from(`${dayOf(Date.now())} ${net.includes(':') ? net.split(':').slice(0, 4).join(':') : net}`)));
-    await this.db.welcomes.insertOne({ _id: c.payout, miner: c.miner, verified: !!c.verified, ip, status: 'new', created: new Date() }).catch((e) => { if (e.code !== 11000) throw e; });
+    const own = !!c.verified && !!c.chip && await this.db.miners.countDocuments({ chip: c.chip }) <= config.phonesPerWallet; // one phone set up again and again is not many phones
+    await this.db.welcomes.insertOne({ _id: c.payout, miner: c.miner, verified: own, ip, status: 'new', created: new Date() }).catch((e) => { if (e.code !== 11000) throw e; });
   }
 
   // Miners that are here, or left so shortly ago that they may only be reconnecting.
@@ -169,8 +175,8 @@ export class Hub {
   async challenge(index, seed) {
     const want = new Map();
     // Checked phones past the limit are asked and paid like any other device.
-    const phones = [...this.conns.values()].filter((c) => c.verified && c.active.size), counted = phonesCounted(phones.map((c) => ({ id: c.miner, payout: c.payout, net: network(c.ip) })), config.phonesPerWallet);
-    if (phones.length > counted.size) this.log(`round ${index}: ${phones.length} checked phones, ${counted.size} draw from the phone share`);
+    const phones = [...this.conns.values()].filter((c) => c.verified && c.active.size), counted = phonesCounted(phones.map((c) => ({ id: c.miner, payout: c.payout, net: network(c.ip), chip: c.chip })), config.phonesPerWallet);
+    if (phones.length > counted.size) this.log(`round ${index}: ${phones.length} checked phones, ${counted.size} draw from the phone share, most behind one certificate ${Math.max(...Object.values(Object.groupBy(phones, (c) => c.chip)).map((l) => l.length))} of ${new Set(phones.map((c) => c.chip)).size}`);
     for (const c of this.conns.values()) for (const r of asked(c, counted)) want.set(`${c.miner}:${r.segment}`, { conn: c, copy: r, proof: null, sent: 0 });
     this.epoch = { index, want };
     for (const c of this.conns.values()) {

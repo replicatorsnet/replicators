@@ -10,9 +10,11 @@ export async function openDb() {
   const client = new MongoClient(config.mongo, { serverSelectionTimeoutMS: 15_000 });
   await client.connect();
   const db = client.db(config.dbName);
-  const c = Object.fromEntries(['segments', 'miners', 'copies', 'epochs', 'accounts', 'keys', 'keys_backup', 'state', 'welcomes', 'payments', 'proofs'].map((n) => [n, db.collection(n)]));
+  const c = Object.fromEntries(['segments', 'miners', 'copies', 'epochs', 'accounts', 'keys', 'keys_backup', 'state', 'welcomes', 'payments', 'proofs', 'blocked'].map((n) => [n, db.collection(n)]));
   await c.copies.createIndex({ segment: 1, state: 1 });
   await c.copies.createIndex({ miner: 1 });
+  await c.miners.createIndex({ payout: 1 });
+  await c.miners.createIndex({ chip: 1 });
   await c.segments.createIndex({ first: 1, last: 1 });
   await c.epochs.createIndex({ status: 1 });
   await c.epochs.createIndex({ day: 1 });

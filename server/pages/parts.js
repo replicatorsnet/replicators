@@ -10,4 +10,6 @@ export const money = (rows, { who = true } = {}) => `<ul class="rows money">${ro
 export const opening = (pic, alt, inside, cls = '') => `<section class="open ${cls}">${art(pic, alt)}<div class="wrap"><div class="say">${inside}</div></div></section>`;
 export const numbers = (list) => { const l = list.filter(([v]) => v); return l.length ? `<dl class="nums">${l.map(([v, t]) => `<div><dd>${v}</dd><dt>${t}</dt></div>`).join('')}</dl>` : ''; };
 export const closing = (pic = 'end') => `<section class="end">${art(pic, '', 'art', false)}<div class="wrap"><h2>Your phone is <span>already good enough.</span></h2><a class="btn" href="/earn">${START}</a></div></section>`;
+// Something to copy into a terminal or an editor.
+export const code = (t) => `<div class="code"><button class="btn small ghost" data-copy="${esc(t)}">Copy</button><pre tabindex="0"><code>${esc(t)}</code></pre></div>`;
 export { many };

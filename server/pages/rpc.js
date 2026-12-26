@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { page, esc, num } from './layout.js';
-import { opening, askForm, got, numbers, closing } from './parts.js';
+import { opening, askForm, got, numbers, closing, code } from './parts.js';
 const METHODS = [
   ['getBlock', 'A block with every signed transaction in it, as json or base64.'],
   ['getBlocks', 'The block numbers our miners hold between two slots.'],
@@ -10,7 +10,6 @@ const METHODS = [
   ['getHealth', 'Whether miners are online to answer.'],
   ['getGenesisHash', 'Which Solana this is. It is mainnet.'],
 ];
-const code = (t) => `<div class="code"><button class="btn small ghost" data-copy="${esc(t)}">Copy</button><pre tabindex="0"><code>${esc(t)}</code></pre></div>`;
 export function rpc(ctx) {
   const link = `${config.siteUrl}/rpc`, s = ctx.stats, slot = s?.lastSlot ?? 485798568;
   const js = `import { Connection } from '@solana/web3.js';\n\nconst solana = new Connection('${link}');\n\nconst block = await solana.getBlock(${slot}, {\n  maxSupportedTransactionVersion: 1,\n});\n\nconsole.log(block.blockhash, block.transactions.length);`;

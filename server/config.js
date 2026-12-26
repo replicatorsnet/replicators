@@ -42,6 +42,7 @@ export const config = {
   welcomePerIp: int('WELCOME_PER_IP', 1),  // for miners that are not verified phones
   phoneShareBps: int('PHONE_SHARE_BPS', 8000), // part of an epoch for hardware verified phones
   phonesPerWallet: int('PHONES_PER_WALLET', 3), // checked phones that draw from that part, per wallet and per internet connection
+  farmPhones: int('FARM_PHONES', 10), // more checked phones than this behind one certificate in a week are a farm
   blockedWallets: (e.BLOCKED_WALLETS || '').split(',').map((s) => s.trim()).filter(Boolean), // refused, with every device that mines for them
   // Holding the token in the payout wallet raises a miner's share of a round: whole coins and the boost in 1/10,000.
   boosts: [[100_000, 12_500], [500_000, 15_000], [1_000_000, 20_000], [5_000_000, 30_000]],
