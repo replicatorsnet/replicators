@@ -40,9 +40,10 @@ export class Segments {
   async create(level) {
     const tip = await this.rpc.slot('finalized');
     const top = await this.db.segments.find().sort({ last: -1 }).limit(1).next();
-    // Continue where the last segment ended, or start near the tip when far behind.
-    const from = top && tip - top.last < 20_000 ? top.last + 1 : tip - 64;
-    const s = await buildSegment(this.rpc, from, level, { maxSlot: tip });
+    // Always the newest blocks, never one that is stored already. In quiet minutes 64 slots do not fill a segment, then it starts earlier.
+    const next = top ? top.last + 1 : 0, start = (back) => Math.max(next, tip - back);
+    let s = await buildSegment(this.rpc, start(64), level, { maxSlot: tip });
+    if (!s && start(500) < start(64)) s = await buildSegment(this.rpc, start(500), level, { maxSlot: tip });
     if (!s) return null;
     const root = hex(rootOf(this.core.tree(s.bytes)));
     const newest = await this.db.segments.find().sort({ _id: -1 }).limit(1).next();
