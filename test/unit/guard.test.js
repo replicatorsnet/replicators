@@ -20,3 +20,14 @@ test('devices of a farm are sent away and people are not', async () => {
   assert.ok(g.refuses('brand new wallet', 'farm')); assert.ok(g.refuses('other', '', { chip: 'farm' })); assert.ok(!g.refuses('person', 'home'));
   const again = new Guard({ db, log() {} }); await again.load(); assert.ok(again.refuses('w3', ''));
 });
+test('phones on file without a wallet never get everyone else refused', async () => {
+  const rows = [...phones(30, 'farm', (i) => `w${i % 10}`), ...Array.from({ length: 5 }, (_, i) => ({ _id: `n${i}`, chip: 'farm' }))].map((m) => ({ ...m, seen: new Date() })), saved = new Map(), gone = [];
+  // Rows on file without a wallet.
+  saved.set('wallet:undefined', { kind: 'wallet', value: null }); saved.set('x', { kind: 'wallet', value: undefined });
+  const db = { blocked: { find: () => ({ toArray: async () => [...saved.values()] }), updateOne: async (q, u) => saved.set(q._id, u.$setOnInsert) }, miners: { find: (q) => ({ toArray: async () => (q.payout ? [] : rows) }) } };
+  const people = Array.from({ length: 50 }, (_, i) => ({ _id: `p${i}`, payout: `person${i}`, chip: i % 2 ? '' : `chip${i}` }));
+  const g = new Guard({ db, log() {} }), hub = { conns: new Map(people.map((m) => [m._id, { ...m, ws: { close: () => gone.push(m._id) } }])) };
+  await g.sweep(hub); await g.sweep(hub);
+  assert.equal(gone.length, 0); assert.equal(g.wallets.size, 10);
+  assert.ok(!g.refuses('new person', '', null)); assert.ok(!g.refuses('new person', '')); assert.ok(!g.refuses('p', '', { chip: '' })); assert.ok(g.refuses('w1', '')); assert.ok(g.refuses('x', 'farm'));
+});
